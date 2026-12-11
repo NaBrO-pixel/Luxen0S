@@ -86,6 +86,16 @@ latest review pass.
     `GLASS_INTENSITY=0`; `luxenos-lock` mis-shifted arguments on blank style
     lines; `luxenos-greeter` leaked its fallback temp directory; a misleading
     `username=` comment in hook 0150.
+22. **Installed system skipped the login screen and sat on a bare Sway (#26)** -
+    greetd runs every session, the greeter included, as
+    `/bin/sh -c '. /etc/profile; ...; exec CMD'` with tty1 as its terminal
+    (`source_profile` defaults to true). `profile.d/luxenos-session.sh` took
+    that for a console login and `exec`ed a stock Sway as `_greetd` before
+    the greeter command ever ran. It now acts only in a login shell (`$0`
+    starting with `-`) and never with `GREETD_SOCK` set. Behind it,
+    `luxenos-greeter` ran `wlgreet` by name, but Debian installs it in
+    `/usr/sbin`, which is not on `_greetd`'s PATH; it now uses the full path.
+    The validator exercises both greetd cases and the console login.
 
 ## Already resolved earlier (original findings)
 

@@ -383,8 +383,31 @@ grep -q '/usr/libexec/luxenos/enable-greetd.sh' \
 # greetd must launch Sway through the wrapper that sets the software-renderer fallback.
 grep -q 'luxenos-sway-session' config/includes.chroot/etc/greetd/config.toml \
     || fail "greetd config.toml does not start Sway via luxenos-sway-session"
-grep -q 'wlgreet .*--command /usr/local/bin/luxenos-sway-session' config/includes.chroot/usr/libexec/luxenos/luxenos-greeter \
+grep -q 'wlgreet" .*--command /usr/local/bin/luxenos-sway-session' config/includes.chroot/usr/libexec/luxenos/luxenos-greeter \
     || fail "luxenos-greeter does not start wlgreet's session via luxenos-sway-session"
+# Debian ships wlgreet in /usr/sbin, which is not on _greetd's PATH.
+grep -q '^wlgreet=/usr/sbin/wlgreet$' config/includes.chroot/usr/libexec/luxenos/luxenos-greeter \
+    || fail "luxenos-greeter must run wlgreet as /usr/sbin/wlgreet (not on the greeter's PATH)"
+# greetd sources /etc/profile for the greeter and the user session (issue #26):
+# the console-login autostart must not exec Sway there.
+session_sh=config/includes.chroot/etc/profile.d/luxenos-session.sh
+session_tmp=$(mktemp -d)
+printf '#!/bin/sh\necho STARTED\n' > "$session_tmp/sway"
+chmod +x "$session_tmp/sway"
+session_pre='tty() { echo /dev/tty1; }; id() { echo 1000; }; unset WAYLAND_DISPLAY DISPLAY;'
+greeter_out=$(env -i PATH="$session_tmp:/usr/bin:/bin" HOME=/nonexistent GREETD_SOCK=/run/greetd.sock \
+    sh -c "$session_pre . $session_sh; echo GREETER" 2>&1 || true)
+greetd_user_out=$(env -i PATH="$session_tmp:/usr/bin:/bin" HOME=/nonexistent \
+    sh -c "$session_pre . $session_sh; echo SESSION" 2>&1 || true)
+console_out=$(env -i PATH="$session_tmp:/usr/bin:/bin" HOME=/nonexistent \
+    sh -c "$session_pre . $session_sh; echo CONSOLE" -sh 2>&1 || true)
+rm -rf "$session_tmp"
+[ "$greeter_out" = GREETER ] \
+    || fail "luxenos-session.sh starts Sway in place of the greetd login screen"
+[ "$greetd_user_out" = SESSION ] \
+    || fail "luxenos-session.sh replaces the session greetd starts after login"
+[ "$console_out" = STARTED ] \
+    || fail "luxenos-session.sh no longer starts Sway on a console login"
 # The update timer must fire once a day, not once for "daily" and once for 02:00.
 [ "$(grep -c '^OnCalendar=' config/includes.chroot/etc/systemd/system/luxenos-auto-update.timer)" -eq 1 ] \
     || fail "luxenos-auto-update.timer must have exactly one OnCalendar= line"

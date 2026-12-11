@@ -9,8 +9,17 @@
 # Opt out: touch ~/.config/luxenos/no-autostart
 # Live USB: boot with luxenos.session=desktop to get the full desktop instead
 #           of the installer kiosk.
+#
+# Only a real console login (a login shell, whose $0 starts with "-") may start
+# Sway here. greetd also sources /etc/profile -- for the greeter AND for the
+# user session -- from a plain `/bin/sh -c '. /etc/profile; ...; exec CMD'`
+# whose stdio is tty1. Without these guards this file exec'd a bare Sway as
+# the _greetd user in place of the login screen (issue #26), and replaced the
+# session greetd starts after login.
 
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ] \
+    && [ -z "${GREETD_SOCK:-}" ] \
+    && case "$0" in -*) true ;; *) false ;; esac \
     && [ "$(id -u)" -ne 0 ] \
     && case "$(tty 2>/dev/null || true)" in \
            /dev/tty[0-9]*|/dev/console) true ;; \
