@@ -39,6 +39,10 @@ if [ -n "$dir" ] && [ -x /usr/local/bin/luxenos-glass ]; then
     fi
 fi
 
-wlgreet --config "$conf" --command /usr/local/bin/luxenos-sway-session
+# Debian installs wlgreet in /usr/sbin, which is not on the PATH /etc/profile
+# gives a non-root user such as _greetd.
+wlgreet=/usr/sbin/wlgreet
+[ -x "$wlgreet" ] || wlgreet=$(command -v wlgreet 2>/dev/null) || wlgreet=wlgreet
+"$wlgreet" --config "$conf" --command /usr/local/bin/luxenos-sway-session
 if [ -n "$own_dir" ]; then rm -rf "$own_dir"; fi
 swaymsg exit
