@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=LuxenOS
-Description=LuxenOS branded boot splash
+Description=Debian 13 boot splash with LuxenOS liquid glass
 ModuleName=script
 
 [script]

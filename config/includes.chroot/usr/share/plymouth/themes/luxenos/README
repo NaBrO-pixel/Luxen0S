@@ -1,0 +1,7 @@
+LuxenOS boot splash: Debian 13's splash (artwork, colours and layout of the
+"ceratopsian" theme) with a liquid-glass panel for progress and prompts.
+
+frill.png, glow.png and logo.png here, and background.png of the LuxenOS GRUB
+theme (/boot/grub/themes/luxenos), come from Debian's desktop-base 13.0.4,
+resized. Copyright 2024 Elise Couper; License: GPL-2+
+(/usr/share/common-licenses/GPL-2).

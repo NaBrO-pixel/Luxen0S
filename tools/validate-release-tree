@@ -450,6 +450,32 @@ grep -q 'wlgreet" .*--command /usr/local/bin/luxenos-sway-session' config/includ
 # Debian ships wlgreet in /usr/sbin, which is not on _greetd's PATH.
 grep -q '^wlgreet=/usr/sbin/wlgreet$' config/includes.chroot/usr/libexec/luxenos/luxenos-greeter \
     || fail "luxenos-greeter must run wlgreet as /usr/sbin/wlgreet (not on the greeter's PATH)"
+! grep -q 'if ! command -v wlgreet' config/includes.chroot/usr/libexec/luxenos/luxenos-greeter \
+    || fail "luxenos-greeter must not look for wlgreet on PATH first: the login screen would never start (issue #16)"
+# Debian's greetd unit only yields tty7; the greeter runs on tty1.
+grep -q '^Conflicts=getty@tty1.service$' config/includes.chroot/etc/systemd/system/greetd.service.d/luxenos-tty1.conf \
+    || fail "greetd must conflict with getty@tty1.service (config.toml uses vt = 1)"
+# GRUB drops to the plain text menu when a component property uses "name:".
+if awk '/^\+/ {c=1} c && /^[[:space:]]+[a-z_]+:/ {bad=1} /^}/ {c=0} END {exit !bad}' \
+    config/includes.chroot/boot/grub/themes/luxenos/theme.txt; then
+    fail "GRUB theme: component properties need '=', not ':'"
+fi
+# Every image the splash loads must be in the theme.
+plymouth_theme=config/includes.chroot/usr/share/plymouth/themes/luxenos
+for img in $(sed -n 's/.*Image("\([^"]*\)").*/\1/p' "$plymouth_theme/luxenos.script"); do
+    [ -f "$plymouth_theme/$img" ] || fail "Plymouth theme lacks $img"
+done
+# Window buttons (issue #30): SwayFX must be built with the title bar patch.
+[ -s config/includes.chroot/usr/share/luxenos/swayfx/titlebar-buttons.patch ] \
+    || fail "SwayFX title bar button patch is missing"
+grep -q '^ *git .*apply .*/usr/share/luxenos/swayfx/titlebar-buttons.patch' config/hooks/live/0200-build-swayfx.hook.chroot \
+    || fail "hook 0200 does not apply the title bar button patch"
+# VM window size (issue #31): desktop, login screen and installer.
+check_executable config/includes.chroot/usr/local/bin/luxenos-display-fit
+for sway_conf in etc/skel/.config/sway/config etc/greetd/sway-config etc/luxenos-installer/kiosk-sway-config; do
+    grep -q '^exec_always .*luxenos-display-fit' "config/includes.chroot/$sway_conf" \
+        || fail "$sway_conf does not start luxenos-display-fit (black bars in resized VMs)"
+done
 # greetd sources /etc/profile for the greeter and the user session (issue #26):
 # the console-login autostart must not exec Sway there.
 session_sh=config/includes.chroot/etc/profile.d/luxenos-session.sh

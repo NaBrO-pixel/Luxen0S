@@ -292,6 +292,9 @@ resolve_config() {
     theme_name GLASS_ICON_THEME icons
     theme_name GLASS_CURSOR_THEME icons
     enum GLASS_BAR_POSITION top top bottom
+    # Window title bars with close/minimize/maximize buttons.
+    : "${GLASS_TITLEBAR:=yes}"
+    enum GLASS_TITLEBAR yes yes no
     num GLASS_CURSOR_SIZE 16 96 24
 
     preset_values "$GLASS_PRESET"
@@ -886,6 +889,10 @@ apply_gsettings() {
         || debug "could not set cursor-theme"
     timeout 3 gsettings set org.gnome.desktop.interface cursor-size "$GLASS_CURSOR_SIZE" >/dev/null 2>&1 \
         || debug "could not set cursor-size"
+    # Applications that draw their own header bar (GTK, Firefox) show the same
+    # three buttons as the compositor's title bars.
+    timeout 3 gsettings set org.gnome.desktop.wm.preferences button-layout 'icon:minimize,maximize,close' >/dev/null 2>&1 \
+        || debug "could not set button-layout"
 }
 
 # ------------------------------------------------------------ compositor ----
@@ -921,7 +928,12 @@ layer_fx() {
 apply_sway() {
     if [ "$COMP" = none ]; then debug "no Sway IPC: skipping compositor settings"; return 0; fi
 
-    if [ "$GLASS_BORDER_WIDTH" -eq 0 ]; then
+    # Title bars carry the close/minimize/maximize buttons (drawn by the
+    # patched SwayFX; stock Sway's title bars would be empty strips).
+    if [ "$GLASS_TITLEBAR" = yes ] && [ "$COMP" = swayfx ]; then
+        sm "default_border normal $GLASS_BORDER_WIDTH"
+        sm "default_floating_border normal $GLASS_BORDER_WIDTH"
+    elif [ "$GLASS_BORDER_WIDTH" -eq 0 ]; then
         sm "default_border none"; sm "default_floating_border none"
     else
         sm "default_border pixel $GLASS_BORDER_WIDTH"

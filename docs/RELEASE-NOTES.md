@@ -40,6 +40,18 @@ removed.
 - `luxenos-updater` takes the shared package lock and honours
   `DOWNLOAD_ONLY`; Welcome no longer claims updates are automatic by default.
 
+### Fixed: boot screen, window buttons, VM screen size
+- Boot screen (#16): GRUB menu and Plymouth splash use Debian 13's own artwork
+  with Liquid Glass panels, at any aspect ratio. The graphical `wlgreet` login
+  now really starts (it was installed, but `luxenos-greeter` did not find it).
+- Windows (#30): minimize, maximize/restore and close buttons in title bars
+  (patch on SwayFX 0.5.3), and in the header bars of GTK apps.
+- Virtual machines (#31): `luxenos-display-fit` follows the VM window size
+  instead of leaving black bars. `spice-vdagent` added.
+- Existing users keep their own `~/.config/sway/config`: add
+  `exec_always luxenos-display-fit` to it, and the Super+M lines from
+  `/etc/skel/.config/sway/config` if wanted.
+
 ### Debian 14
 - Package lists are release-aware (live-build conditionals);
   `tools/expand-package-lists`; CI resolves trixie and (informationally) forky.

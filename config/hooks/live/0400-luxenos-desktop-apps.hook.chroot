@@ -16,7 +16,7 @@ APPS="luxenos-launcher luxenos-dock luxenos-quick-settings luxenos-overview luxe
       luxenos-personalize luxenos-wallpaper luxenos-android luxenos-phone luxenos-wine-manager
       luxenos-plugins luxenos-assistant"
 
-for f in $APPS luxenos-settings luxenos-restore luxenos-secureboot; do
+for f in $APPS luxenos-settings luxenos-restore luxenos-secureboot luxenos-display-fit; do
     [ -f "/usr/local/bin/$f" ] || die "missing /usr/local/bin/$f"
     chmod 0755 "/usr/local/bin/$f"
 done

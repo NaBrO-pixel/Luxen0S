@@ -47,6 +47,11 @@ mkdir -p subprojects
 git clone --depth 1 --branch 0.4.1 https://github.com/wlrfx/scenefx.git subprojects/scenefx
 git clone --depth 1 --branch 0.19.0 https://gitlab.freedesktop.org/wlroots/wlroots.git subprojects/wlroots
 
+# Close / minimize / maximize buttons in window title bars. The sources are
+# pinned, so a patch that does not apply is a build error, not a warning.
+log "Applying the LuxenOS window button patch"
+git apply --verbose /usr/share/luxenos/swayfx/titlebar-buttons.patch
+
 log "Configuring and compiling SwayFX (pinned SceneFX/wlroots subprojects)"
 meson setup build --prefix=/usr/local --buildtype=release
 ninja -C build

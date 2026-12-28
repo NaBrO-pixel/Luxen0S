@@ -13,13 +13,29 @@
 conf=/etc/greetd/wlgreet.toml
 SESSION=/usr/local/bin/luxenos-sway-session
 
-if ! command -v wlgreet >/dev/null 2>&1; then
+# Debian installs wlgreet in /usr/sbin, which is not on the PATH /etc/profile
+# gives a non-root user such as _greetd: look there first. (`command -v` alone
+# reports it missing, and the login screen never appears: issue #16.)
+wlgreet=/usr/sbin/wlgreet
+[ -x "$wlgreet" ] || wlgreet=$(command -v wlgreet 2>/dev/null) || wlgreet=""
+
+# End the greeter compositor. A busy machine (software rendering) can miss
+# swaymsg's reply timeout, so ask again until Sway is gone.
+end_compositor() {
+    n=0
+    while [ $n -lt 10 ] && ! swaymsg exit >/dev/null 2>&1 && [ -S "${SWAYSOCK:-}" ]; do
+        n=$((n + 1))
+        sleep 1
+    done
+}
+
+if [ -z "$wlgreet" ]; then
     if command -v gtkgreet >/dev/null 2>&1; then
         gtkgreet -l -s /usr/share/luxenos/ui/gtkgreet.css -c "$SESSION"
     else
         logger -t luxenos-greeter "no greeter installed (wlgreet or gtkgreet)" 2>/dev/null
     fi
-    swaymsg exit
+    end_compositor
     exit 0
 fi
 
@@ -39,10 +55,6 @@ if [ -n "$dir" ] && [ -x /usr/local/bin/luxenos-glass ]; then
     fi
 fi
 
-# Debian installs wlgreet in /usr/sbin, which is not on the PATH /etc/profile
-# gives a non-root user such as _greetd.
-wlgreet=/usr/sbin/wlgreet
-[ -x "$wlgreet" ] || wlgreet=$(command -v wlgreet 2>/dev/null) || wlgreet=wlgreet
 "$wlgreet" --config "$conf" --command /usr/local/bin/luxenos-sway-session
 if [ -n "$own_dir" ]; then rm -rf "$own_dir"; fi
-swaymsg exit
+end_compositor

@@ -11,7 +11,9 @@ font pango:Inter 10
 # Glass look (gaps, borders, and - on SwayFX - blur/rounding/shadows) is
 # applied from one place: /etc/luxenos/glass.conf via `luxenos-glass`.
 # The values below are only the fallback if that helper is unavailable.
-default_border pixel 1
+# "normal" = title bar with minimize / maximize / close buttons.
+default_border normal 1
+default_floating_border normal 1
 gaps inner 6
 gaps outer 3
 exec_always luxenos-glass apply
@@ -25,6 +27,10 @@ exec_always luxenos-glass apply
 #   output eDP-1 bg /usr/share/backgrounds/luxenos/wallpaper.png fill
 #   output HDMI-A-1 bg /usr/share/backgrounds/luxenos/wallpaper.png fill pos 1920 0
 output * bg /usr/share/backgrounds/luxenos/wallpaper.png fill
+
+# Follow the screen size of a virtual machine's window (no black bars); does
+# nothing on real hardware. exec_always: a reload resets the output mode.
+exec_always luxenos-display-fit
 
 # Password prompts (polkit agent, e.g. .deb installs) open as a centred
 # floating glass dialog, like zenity dialogs, instead of tiling.
@@ -67,6 +73,10 @@ bindsym $mod+F1 exec luxenos-assistant
 bindsym $mod+Shift+d exec luxenos-dock --focus
 bindsym Ctrl+Shift+Escape exec luxenos-monitor
 bindsym $mod+Shift+q kill
+# Minimize the focused window / bring back the last minimized one (the dock
+# lists them all).
+bindsym $mod+m move scratchpad
+bindsym $mod+Shift+m scratchpad show
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 bindsym $mod+l exec luxenos-lock

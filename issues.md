@@ -96,6 +96,20 @@ latest review pass.
     `luxenos-greeter` ran `wlgreet` by name, but Debian installs it in
     `/usr/sbin`, which is not on `_greetd`'s PATH; it now uses the full path.
     The validator exercises both greetd cases and the console login.
+23. **Login screen still never appeared, boot looked nothing like Debian (#16)** -
+    item 22 used the full path only to *run* wlgreet; the check before it was
+    still `command -v wlgreet`, which fails on `_greetd`'s PATH, so the script
+    logged "no greeter installed" and quit in a loop. Debian's greetd unit
+    conflicts with tty7's getty only (not tty1's, as item 15 says), so a
+    drop-in now covers tty1. The GRUB theme used `:` inside components; GRUB
+    rejected it and showed the text menu. GRUB and Plymouth now use Debian 13's
+    artwork with glass panels.
+24. **No window buttons (#30)** - Sway has none. `titlebar-buttons.patch` adds
+    minimize, maximize/restore and close to SwayFX's title bars and answers the
+    same requests from apps that draw their own header bar.
+25. **Black bars in VMs (#31)** - wlroots reads a display's modes only when it
+    is connected, so it ignored the new size sent when the VM window changes.
+    `luxenos-display-fit` applies it.
 
 ## Already resolved earlier (original findings)
 
