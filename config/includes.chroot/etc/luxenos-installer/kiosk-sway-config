@@ -14,6 +14,10 @@ font pango:Noto Sans 10
 
 output * bg /usr/share/backgrounds/luxenos/wallpaper.png fill
 
+# Follow the screen size of a virtual machine's window (no black bars); does
+# nothing on real hardware. exec_always: a reload resets the output mode.
+exec_always luxenos-display-fit
+
 # Polkit agent, in case luxenos-installer has to fall back to pkexec and no
 # rule lets it through without a password (it also starts one itself).
 exec luxenos-polkit-agent

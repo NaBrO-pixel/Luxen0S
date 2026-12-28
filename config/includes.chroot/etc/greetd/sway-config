@@ -8,6 +8,10 @@
 # it looks the same on stock Sway and SwayFX.
 output * bg /usr/share/backgrounds/luxenos/wallpaper-blur.png fill
 
+# Follow the screen size of a virtual machine's window (no black bars); does
+# nothing on real hardware. exec_always: a reload resets the output mode.
+exec_always /usr/local/bin/luxenos-display-fit
+
 exec /usr/libexec/luxenos/luxenos-greeter
 
 include /etc/sway/config.d/*

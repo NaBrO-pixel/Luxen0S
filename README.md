@@ -125,6 +125,7 @@ SwayFX blurs; there is no X11 dependency.
 | App | Open with | What it does |
 | --- | --- | --- |
 | Launcher | Super+Space | Universal search: installed apps (typo-tolerant), settings pages, calculator ("2*(3+4)"), unit conversion ("10 km to mi"), web search shortcuts ("wiki …", "ddg …"), recent searches (can be cleared or turned off), launcher plugins, quick actions (settings, lock, log out, restart, shut down; destructive ones need a second Enter), recent documents and files (`plocate`, or a bounded scan of your folders). Executables found by search are never run: their folder opens instead. |
+| Window buttons | title bar of every window | Minimize, maximize/restore, close. A minimized window comes back from the dock (Super+M minimizes, Super+Shift+M shows minimized windows). "Restore" on a window that already fills the workspace makes it a smaller floating window. `GLASS_TITLEBAR=no` in `glass.conf` hides the title bars. Needs the SwayFX built into the image (stock Sway has no such buttons). |
 | Dock | always on, Super+Shift+D focuses it | Pinned and running apps from Sway IPC events; click to start/focus, click the focused app to minimize (Sway scratchpad) and again to restore; several windows cycle; right click lists every window. One per monitor, single instance. Settings > Dock or `luxenos-dock config`. |
 | Quick Settings | Super+N, slider icon in Waybar | Wi-Fi (NetworkManager), Bluetooth (BlueZ), volume (WirePlumber), brightness, night light (wlsunset), Do Not Disturb (dunst), battery, power profile. Real state, refreshed while open; missing hardware shows as unavailable. |
 | Workspace overview | Super+Tab | All workspaces on all monitors with their windows and live previews of the windows on screen; click to focus, drag (or the window menu) to move a window to another or a new workspace; arrow-key navigation; per-workspace menu to rename, set a wallpaper, or close it (its windows move to a neighbour). |
@@ -405,6 +406,21 @@ qemu-system-x86_64 -m 4096 -enable-kvm -cdrom live-image-amd64.hybrid.iso \
 This boots the installer kiosk. Waydroid needs KVM (`-enable-kvm`) and
 nested virtualization to run inside a VM; to look at the desktop instead,
 add `luxenos.session=desktop` to the boot entry.
+
+**Black bars / window size.** `luxenos-display-fit` makes the installer, login
+screen and desktop follow the size of the VM window, including full screen. It
+needs a display device that reports the window size, and the QEMU default
+(standard VGA) does not. Use virtio:
+
+```sh
+qemu-system-x86_64 -m 4096 -enable-kvm -cdrom live-image-amd64.hybrid.iso \
+    -drive file=luxenos-disk.qcow2,if=virtio \
+    -vga none -device virtio-vga -display gtk
+```
+
+In virt-manager choose Video "Virtio" and turn on View > Scale Display >
+"Auto resize VM with window". A mode set in your own Sway config
+(`output … mode …`) takes precedence.
 
 ## Flashing to USB
 

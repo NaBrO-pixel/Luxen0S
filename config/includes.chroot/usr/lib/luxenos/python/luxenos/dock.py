@@ -155,6 +155,17 @@ def build_items(tree, pinned_ids, index, entries_by_id):
     return items
 
 
+def remember_floating(state, tree):
+    """Record in STATE (window id -> bool) which windows on a workspace float,
+    so that a minimized one can be restored as it was. Minimized windows keep
+    their last record: in the scratchpad everything floats."""
+    if tree is None:
+        return
+    for node, ws, _ in swayipc.iter_windows(tree):
+        if ws != SCRATCH and "id" in node:
+            state[node["id"]] = node.get("type") == "floating_con"
+
+
 def next_window(item):
     """Window to focus on click: the one after the focused one, cycling."""
     visible = item.visible_windows()
@@ -567,6 +578,9 @@ def main(argv=None):
                 self.tree = None
             items = build_items(self.tree, self.settings["DOCK_PINNED"], self.index, self.entries_by_id)
             alive = {w.get("id") for i in items for w, _ in i.windows}
+            # Remembered here, not in minimize(): the title bar button and
+            # Super+M minimize windows without asking the dock.
+            remember_floating(self.minimized_was_floating, self.tree)
             for cid in list(self.minimized_was_floating):
                 if cid not in alive:
                     del self.minimized_was_floating[cid]
@@ -608,7 +622,6 @@ def main(argv=None):
             return False
 
         def minimize(self, node):
-            self.minimized_was_floating[node["id"]] = node.get("type") == "floating_con"
             self.sway("%s move scratchpad" % swayipc.con_criteria(node["id"]))
 
         def restore(self, node):

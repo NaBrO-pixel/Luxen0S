@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+"""luxenos-display-fit - make the screen follow a virtual machine's window.
+
+QEMU/KVM (virtio-gpu, QXL) tells the guest about a resized or full-screen
+window by changing the preferred mode of the already connected display and
+sending a hotplug event. Sway/wlroots only reads a display's modes when it is
+connected, so it stays at the size it started with and the host fills the rest
+of the window with black bars. This applies the new preferred mode.
+
+Started by the desktop, login screen and installer Sway configs with
+exec_always: one instance per Sway stays and listens; later starts (config
+reload) only re-apply the size. Does nothing on real hardware, or when the
+user's Sway config sets a mode itself.
+
+    luxenos-display-fit [--once] [--force]     --force: also outside a VM
+"""
+import fcntl
+import glob
+import os
+import re
+import select
+import socket
+import subprocess
+import sys
+
+sys.path.insert(0, os.environ.get("LUXENOS_PYLIB", "/usr/lib/luxenos/python"))
+from luxenos import swayipc  # noqa: E402
+
+DRM = os.environ.get("LUXENOS_DRM_SYSFS", "/sys/class/drm")
+NETLINK_KOBJECT_UEVENT = 15
+MODE_LINE = re.compile(r"^\s*output\s+\S+\s.*\b(mode|resolution|res)\s", re.M)
+MIN_SIZE = (320, 200)
+
+
+def user_sets_mode():
+    conf = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    for path in [conf + "/sway/config"] + glob.glob(conf + "/luxenos/sway.d/*.conf"):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if MODE_LINE.search(f.read()):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def preferred_mode(output):
+    """(width, height) the kernel prefers for a connector: its first mode."""
+    for path in glob.glob("%s/card*-%s/modes" % (glob.escape(DRM), glob.escape(output))):
+        try:
+            with open(path) as f:
+                m = re.match(r"(\d+)x(\d+)$", f.readline().strip())
+        except OSError:
+            continue
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    return None
+
+
+def wanted_changes(outputs):
+    for o in outputs:
+        cur = o.get("current_mode") or {}
+        want = preferred_mode(o.get("name", ""))
+        if not o.get("active") or want is None:
+            continue
+        if want[0] < MIN_SIZE[0] or want[1] < MIN_SIZE[1]:
+            continue
+        if want != (cur.get("width"), cur.get("height")):
+            yield o["name"], want
+
+
+def apply():
+    """Returns False when Sway did not answer (busy: worth another try)."""
+    try:
+        outputs = swayipc.Connection().get_outputs()
+    except (swayipc.IPCError, OSError) as e:
+        print("luxenos-display-fit: %s" % e, file=sys.stderr)
+        return False
+    ok = True
+    for name, (w, h) in wanted_changes(outputs):
+        try:
+            swayipc.command("output %s mode --custom %dx%d" % (swayipc.quote_name(name), w, h))
+        except (swayipc.IPCError, OSError) as e:
+            print("luxenos-display-fit: %s: %s" % (name, e), file=sys.stderr)
+            ok = False
+    return ok
+
+
+def listen(sway):
+    """Apply after every display hotplug event until Sway exits."""
+    uevents = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, NETLINK_KOBJECT_UEVENT)
+    uevents.bind((0, 1))
+    pending = [0]
+    retries = 5
+    while True:
+        ready, _, _ = select.select([uevents, sway], [], [], pending.pop(0) if pending else None)
+        if sway in ready:
+            return  # nothing is subscribed: readable means closed
+        if uevents in ready:
+            try:
+                fields = uevents.recv(65536).split(b"\0")
+            except OSError:  # queue overrun: assume something changed
+                fields = [b"SUBSYSTEM=drm"]
+            if b"SUBSYSTEM=drm" in fields:
+                # Sway has to handle the same event first: it makes the
+                # kernel re-read the modes. Look twice for slow machines.
+                pending = [0.3, 1.0]
+                retries = 5
+        elif not apply() and not pending and retries:
+            retries -= 1
+            pending = [2.0]
+
+
+def main(argv):
+    if "--force" not in argv and subprocess.call(
+            ["systemd-detect-virt", "--quiet", "--vm"]) != 0:
+        return 0
+    if user_sets_mode():
+        return 0
+    if "--once" in argv:
+        return 0 if apply() else 1
+    try:
+        lock = open(swayipc.socket_path() + ".display-fit", "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0 if apply() else 1  # one is already listening for this Sway
+        try:
+            listen(swayipc.Connection().sock)
+        finally:
+            os.unlink(lock.name)
+    except (swayipc.IPCError, OSError) as e:
+        print("luxenos-display-fit: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

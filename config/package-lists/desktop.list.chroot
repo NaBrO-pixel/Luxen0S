@@ -39,6 +39,10 @@ polkit-kde-agent-1
 # through qt6ct (QT_QPA_PLATFORMTHEME=qt6ct, config from luxenos-glass).
 qt6ct
 
+# Virtual machines: lets virt-manager / virt-viewer (SPICE) tell the guest its
+# window size, which luxenos-display-fit then applies. Idle on real hardware.
+spice-vdagent
+
 # Audio
 pipewire
 pipewire-pulse
