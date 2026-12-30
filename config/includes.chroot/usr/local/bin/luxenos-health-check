@@ -34,7 +34,11 @@ check_path() {
 
 printf '\nLuxenOS health check\n'
 printf '====================\n'
-check_command "Sway" sway
+if sway --version 2>/dev/null | grep -qi swayfx; then
+    printf 'PASS  %-18s %s\n' "SwayFX" "$(sway --version 2>/dev/null | head -n 1)"
+else
+    printf 'FAIL  %-18s the swayfx package is missing or was replaced\n' "SwayFX"
+fi
 check_command "Waybar" waybar
 check_command "Waydroid" waydroid
 check_command "Flatpak" flatpak

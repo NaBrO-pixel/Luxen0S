@@ -1,5 +1,9 @@
 #!/bin/sh
-# Build a pinned SwayFX release for Debian 13 (Trixie).
+# Build a pinned SwayFX release for Debian 13 (Trixie) and install it as the
+# Debian package "swayfx". It is the only compositor in the image: the package
+# replaces Debian's sway (which wlgreet pulls in, and which SwayFX provides)
+# and is Protected, so apt and dpkg refuse to remove it without an explicit
+# override.
 # SwayFX 0.5.3 uses SceneFX 0.4.1 and wlroots 0.19.0; keep these versions
 # together to avoid ABI/API mismatches with the distro's wlroots 0.18.
 set -eu
@@ -8,8 +12,9 @@ log() { echo "[LuxenOS SwayFX] $*" >&2; }
 export DEBIAN_FRONTEND=noninteractive
 
 # Build-only packages; purged again at the end so compilers and headers do not
-# ship in the image. hwdata is not in this list: wlroots reads its PNP ids at
-# runtime.
+# ship in the image. hwdata and xwayland are not in this list: wlroots reads
+# hwdata's PNP ids at runtime, and is built for the installed Xwayland (without
+# it wlroots would silently leave X11 support out).
 BUILD_DEPS="build-essential git meson ninja-build pkg-config cmake scdoc
     wayland-protocols libwayland-dev libpcre2-dev libjson-c-dev
     libpango1.0-dev libcairo2-dev libgdk-pixbuf-2.0-dev
@@ -32,12 +37,15 @@ for p in $BUILD_DEPS; do
     fi
 done
 # shellcheck disable=SC2086  # word-split package list
-apt-get install -y --no-install-recommends hwdata $BUILD_DEPS
+apt-get install -y --no-install-recommends hwdata xwayland $BUILD_DEPS
 
-STAGE=/tmp/luxenos-swayfx-stage
+PKG_VERSION=0.5.3+luxenos2
+SWAY_VERSION=1.11   # the Sway release SwayFX 0.5.3 is based on
 build_root="$(mktemp -d /tmp/luxenos-swayfx.XXXXXX)"
-cleanup() { rm -rf "$build_root" "$STAGE"; }
+STAGE=$build_root/stage
+cleanup() { rm -rf "$build_root"; }
 trap cleanup EXIT HUP INT TERM
+chmod 755 "$build_root"   # apt's download user reads the finished .deb here
 cd "$build_root"
 
 log "Fetching pinned SwayFX 0.5.3 sources"
@@ -52,33 +60,66 @@ git clone --depth 1 --branch 0.19.0 https://gitlab.freedesktop.org/wlroots/wlroo
 log "Applying the LuxenOS window button patch"
 git apply --verbose /usr/share/luxenos/swayfx/titlebar-buttons.patch
 
+# SceneFX and wlroots go to a private directory (found through the run path):
+# they are SwayFX's own and must not clash with Debian's libwlroots packages.
+LIBDIR=lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/swayfx
 log "Configuring and compiling SwayFX (pinned SceneFX/wlroots subprojects)"
-meson setup build --prefix=/usr/local --buildtype=release
+meson setup build --prefix=/usr --sysconfdir=/etc --libdir="$LIBDIR" \
+    --buildtype=release -Dwlroots:xwayland=enabled \
+    -Dc_link_args="-Wl,-rpath,/usr/$LIBDIR"
 ninja -C build
 DESTDIR="$STAGE" ninja -C build install
 
-log "Installing SwayFX into /usr/local and refreshing library cache"
-cp -a "$STAGE/usr/local/." /usr/local/
-ldconfig
+log "Packaging SwayFX"
+# Headers and pkg-config files are of no use without a compiler.
+rm -rf "$STAGE/usr/include" "$STAGE/usr/$LIBDIR/pkgconfig"
+find "$STAGE/usr/bin" "$STAGE/usr/$LIBDIR" -type f -exec strip --strip-unneeded {} +
+install -Dm644 LICENSE "$STAGE/usr/share/doc/swayfx/copyright"
+# The two integration files Debian's sway package adds to upstream's.
+install -d "$STAGE/etc/sway/config.d" "$STAGE/usr/share/xdg-desktop-portal"
+cat > "$STAGE/etc/sway/config.d/50-systemd-user.conf" <<'EOF'
+# Hand the session's variables to systemd user services and D-Bus.
+exec systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP
+exec hash dbus-update-activation-environment 2>/dev/null && \
+        dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway
+EOF
+printf '[preferred]\ndefault=wlr;gtk;\n' > "$STAGE/usr/share/xdg-desktop-portal/sway-portals.conf"
 
-# The binaries in /usr/local are invisible to apt: keep every Debian library
-# they link against by marking its package manual, so purging the build
-# dependencies (and autoremove) cannot take a runtime library with them.
-log "Pinning SwayFX runtime libraries"
-runtime_pkgs=""
-for f in /usr/local/bin/sway* /usr/local/lib/*.so* /usr/local/lib/*/*.so*; do
-    [ -f "$f" ] || continue
-    for lib in $(ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }'); do
-        real=$(readlink -f "$lib")
-        case $real in /usr/local/*) continue ;; esac
-        pkg=$(dpkg -S "$real" 2>/dev/null || dpkg -S "/usr$real" 2>/dev/null || true)
-        pkg=${pkg%%:*}
-        [ -n "$pkg" ] && runtime_pkgs="$runtime_pkgs $pkg"
-    done
-done
-runtime_pkgs=$(printf '%s\n' $runtime_pkgs | sort -u | tr '\n' ' ')
-# shellcheck disable=SC2086
-[ -n "$runtime_pkgs" ] && apt-mark manual $runtime_pkgs >/dev/null
+# Runtime dependencies as real package dependencies: purging the build
+# packages below (and any later autoremove) then keeps them.
+mkdir debian
+printf 'Source: swayfx\n\nPackage: swayfx\nArchitecture: any\n' > debian/control
+shlibs=$(dpkg-shlibdeps -O --ignore-missing-info -l"$STAGE/usr/$LIBDIR" \
+    "$STAGE"/usr/bin/* "$STAGE/usr/$LIBDIR"/*.so | sed -n 's/^shlibs:Depends=//p')
+[ -n "$shlibs" ] || { log "ERROR: could not determine SwayFX's dependencies"; exit 1; }
+mkdir "$STAGE/DEBIAN"
+(cd "$STAGE" && find etc -type f | sed 's|^|/|') > "$STAGE/DEBIAN/conffiles"
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: swayfx
+Version: $PKG_VERSION
+Architecture: $(dpkg --print-architecture)
+Maintainer: LuxenOS <https://github.com/NaBrO-pixel/Luxen0S>
+Installed-Size: $(du -sk "$STAGE" | cut -f1)
+Depends: libgl1-mesa-dri, swaybg, hwdata, xwayland, $shlibs
+Provides: sway (= $SWAY_VERSION)
+Conflicts: sway
+Replaces: sway
+Protected: yes
+Section: x11
+Priority: important
+Homepage: https://github.com/WillPower3309/swayfx
+Description: Wayland compositor of the LuxenOS desktop
+ SwayFX (Sway with blur, shadows and rounded corners) with the LuxenOS window
+ buttons. The login screen, the installer and the desktop all run on it.
+EOF
+dpkg-deb --root-owner-group --build "$STAGE" "$build_root/swayfx.deb"
+
+log "Installing the swayfx package in place of Debian's sway"
+apt-get install -y --no-install-recommends "$build_root/swayfx.deb"
+# Forget the replaced package's configuration state as well.
+if dpkg-query -W -f='${db:Status-Status}' sway 2>/dev/null | grep -q config-files; then
+    dpkg --purge sway
+fi
 
 purge=""
 for p in $BUILD_DEPS; do
@@ -86,18 +127,25 @@ for p in $BUILD_DEPS; do
 done
 log "Removing SwayFX build-only packages"
 # shellcheck disable=SC2086
-DEBIAN_FRONTEND=noninteractive apt-get purge -y $purge
-DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y
+apt-get purge -y $purge
+apt-get autoremove --purge -y
 
-missing=$(ldd /usr/local/bin/sway 2>&1 | grep 'not found' || true)
+missing=$(ldd /usr/bin/sway 2>&1 | grep 'not found' || true)
 if [ -n "$missing" ]; then
     log "ERROR: SwayFX lost runtime libraries after removing build packages:"
     printf '%s\n' "$missing" >&2
     exit 1
 fi
-if ! /usr/local/bin/sway --version 2>&1 | grep -qi swayfx; then
-    log "ERROR: installed compositor does not identify itself as SwayFX"
-    /usr/local/bin/sway --version || true
+if [ "$(dpkg-query -W -f='${db:Status-Status}' swayfx 2>/dev/null)" != installed ]; then
+    log "ERROR: the swayfx package is not installed"
     exit 1
 fi
-log "Verified: $(/usr/local/bin/sway --version 2>&1 | head -n 1)"
+for f in /etc/sway/config /etc/sway/config.d/50-systemd-user.conf; do
+    [ -f "$f" ] || { log "ERROR: $f is missing"; exit 1; }
+done
+if ! /usr/bin/sway --version 2>&1 | grep -qi swayfx; then
+    log "ERROR: installed compositor does not identify itself as SwayFX"
+    /usr/bin/sway --version || true
+    exit 1
+fi
+log "Verified: $(/usr/bin/sway --version 2>&1 | head -n 1)"

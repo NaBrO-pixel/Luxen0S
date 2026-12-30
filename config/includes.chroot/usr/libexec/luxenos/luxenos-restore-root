@@ -62,7 +62,7 @@ EXCLUDES=(
 )
 # Package restores never touch these (removing the running kernel or the
 # desktop would leave an unbootable or unusable system).
-KEEP_PKGS='^(linux-image-|linux-headers-|linux-modules-|grub-|shim-|sway$|swaybg$|waybar$|greetd$|wlgreet$|network-manager$|systemd|dbus|apt$|dpkg$|sudo$|polkitd$|pkexec$|python3)'
+KEEP_PKGS='^(linux-image-|linux-headers-|linux-modules-|grub-|shim-|sway$|swayfx$|swaybg$|waybar$|greetd$|wlgreet$|network-manager$|systemd|dbus|apt$|dpkg$|sudo$|polkitd$|pkexec$|python3)'
 
 mkdir -p "$(dirname "$LOG")"
 note() {

@@ -57,7 +57,7 @@ One coherent translucent look - floating rounded Waybar pills, a glass
 launcher, glass notifications, thin light borders, soft highlights - tuned
 from one file: `/etc/luxenos/glass.conf`.
 
-| | Stock Sway fallback | SwayFX (bundled by the ISO build) |
+| | If effects are refused (e.g. another compositor) | SwayFX (mandatory, in every image) |
 | --- | --- | --- |
 | Translucent panels, borders, accent, sheen | yes | yes |
 | Rounded panels (Waybar/wofi/dunst/GTK) | yes (CSS) | yes |
@@ -69,7 +69,8 @@ from one file: `/etc/luxenos/glass.conf`.
 The ISO build compiles SwayFX 0.5.3 with its matching SceneFX 0.4.1 and wlroots
 0.19.0 in `config/hooks/live/0200-build-swayfx.hook.chroot`. The hook verifies
 the resulting compositor and fails the image build if SwayFX was not installed.
-Stock Debian Sway remains installed as a recovery/fallback binary. At runtime,
+It is installed as the `swayfx` package, which replaces Debian's `sway` and is
+protected against removal; there is no stock Sway in the image. At runtime,
 `luxenos-glass` asks the *running* compositor whether it accepts SwayFX-only
 commands, and applies every setting independently, so one unsupported effect
 never stops the rest. Text is never left unreadable:
@@ -85,7 +86,7 @@ panel opacity is raised until text keeps the configured contrast
 | `rich` | radius 8, 3 passes | deep | 55% | 200 ms | radius 16, punchier blur colour, inactive windows dimmed |
 | `flat` (command only) | off | off | 100% | none | no glass at all |
 
-**Graphical accessibility settings.** Open **Super+C → Settings: Accessibility** or launch **Accessibility Settings** from the app launcher. The 0–100 Liquid Glass slider adjusts opacity, blur strength, border visibility, shadows, corner radius, saturation, spacing and animation. Lower values are simpler and lighter on the GPU; 0 disables glass, while 100 applies the strongest available treatment. The same screen has a **Reduce motion** toggle and a reset option. Changes are saved per user and applied immediately; the system defaults in `/etc/luxenos/glass.conf` remain unchanged. Real compositor blur and rounded window corners require SwayFX; stock Sway fallback keeps panels more opaque for readability.
+**Graphical accessibility settings.** Open **Super+C → Settings: Accessibility** or launch **Accessibility Settings** from the app launcher. The 0–100 Liquid Glass slider adjusts opacity, blur strength, border visibility, shadows, corner radius, saturation, spacing and animation. Lower values are simpler and lighter on the GPU; 0 disables glass, while 100 applies the strongest available treatment. The same screen has a **Reduce motion** toggle and a reset option. Changes are saved per user and applied immediately; the system defaults in `/etc/luxenos/glass.conf` remain unchanged. Real compositor blur and rounded window corners require SwayFX, which every image runs.
 
 **Reduced motion.** `GLASS_REDUCE_MOTION=yes` sets all transitions to zero
 (bar, launcher, GTK `enable-animations`). Hover and focus colours still change
@@ -125,7 +126,7 @@ SwayFX blurs; there is no X11 dependency.
 | App | Open with | What it does |
 | --- | --- | --- |
 | Launcher | Super+Space | Universal search: installed apps (typo-tolerant), settings pages, calculator ("2*(3+4)"), unit conversion ("10 km to mi"), web search shortcuts ("wiki …", "ddg …"), recent searches (can be cleared or turned off), launcher plugins, quick actions (settings, lock, log out, restart, shut down; destructive ones need a second Enter), recent documents and files (`plocate`, or a bounded scan of your folders). Executables found by search are never run: their folder opens instead. |
-| Window buttons | title bar of every window | Minimize, maximize/restore, close. A minimized window comes back from the dock (Super+M minimizes, Super+Shift+M shows minimized windows). "Restore" on a window that already fills the workspace makes it a smaller floating window. `GLASS_TITLEBAR=no` in `glass.conf` hides the title bars. Needs the SwayFX built into the image (stock Sway has no such buttons). |
+| Window buttons | title bar of every window | Minimize, maximize/restore, close. A minimized window comes back from the dock (Super+M minimizes, Super+Shift+M shows minimized windows). A maximized window fills the screen below the bar and the dock hides; touch the screen edge to bring the dock out. Restoring the only window of a workspace makes it a smaller floating window. `GLASS_TITLEBAR=no` in `glass.conf` hides the title bars. |
 | Dock | always on, Super+Shift+D focuses it | Pinned and running apps from Sway IPC events; click to start/focus, click the focused app to minimize (Sway scratchpad) and again to restore; several windows cycle; right click lists every window. One per monitor, single instance. Settings > Dock or `luxenos-dock config`. |
 | Quick Settings | Super+N, slider icon in Waybar | Wi-Fi (NetworkManager), Bluetooth (BlueZ), volume (WirePlumber), brightness, night light (wlsunset), Do Not Disturb (dunst), battery, power profile. Real state, refreshed while open; missing hardware shows as unavailable. |
 | Workspace overview | Super+Tab | All workspaces on all monitors with their windows and live previews of the windows on screen; click to focus, drag (or the window menu) to move a window to another or a new workspace; arrow-key navigation; per-workspace menu to rename, set a wallpaper, or close it (its windows move to a neighbour). |
@@ -253,8 +254,8 @@ the USB stick except the installer itself:
    network, partitioning (guided, LVM, or encrypted LVM) and your account as on
    any Debian install. `config/includes.installer/preseed.cfg` (embedded in
    d-i's initrd) answers only what LuxenOS changes: no tasksel (so Debian's
-   GNOME task is not added on top), no root password (your account gets
-   sudo), contrib/non-free/non-free-firmware enabled, no leftover `cdrom:`
+   GNOME task is not added on top), a root password question (leave it
+   empty to lock root; your account gets sudo either way), contrib/non-free/non-free-firmware enabled, no leftover `cdrom:`
    apt source, and a `late_command` that runs the same
    `luxenos-finish-install` as Calamares.
 3. **Installed system.** Identical to the Calamares install: greetd login
@@ -482,11 +483,13 @@ luxenos-glass apply --debug # shows every effect the compositor accepted/refused
 swaymsg 'blur_radius 5'     # SwayFX: success. Stock Sway: "Unknown/invalid command"
 ```
 
-The ISO build bundles **SwayFX 0.5.3** as `/usr/local/bin/sway`, built with
-SceneFX 0.4.1 and wlroots 0.19.0 by `config/hooks/live/0200-build-swayfx.hook.chroot`.
-The greetd compositor explicitly launches that binary; the Debian `sway`
-package is retained as a fallback. The hook verifies the installed binary and
-fails the ISO build if the SwayFX build is unsuccessful. Blur is the most
+**SwayFX 0.5.3** is a mandatory package, `swayfx`, that the ISO build makes with
+SceneFX 0.4.1 and wlroots 0.19.0 in `config/hooks/live/0200-build-swayfx.hook.chroot`.
+It provides `/usr/bin/sway`, `swaymsg` and `swaynag`, replaces Debian's `sway`
+(and satisfies dependencies on it), and is marked `Protected`: apt and the
+Software Center refuse to remove it. The hook verifies the installed binary and
+fails the ISO build if the SwayFX build is unsuccessful. SwayFX is in no archive,
+so it is updated with a new LuxenOS image, not by `apt upgrade`. Blur is the most
 expensive effect on old GPUs: use
 `luxenos-glass preset performance`, or `GLASS_EFFECTS=off`.
 
@@ -500,7 +503,7 @@ for programs that are installed; override with `GLASS_NS_BAR`,
 
 | Component | Package(s) | Needed for | Kind |
 | --- | --- | --- | --- |
-| Sway, lock, idle | `sway` `swaylock` `swayidle` | the desktop | mandatory (graphical session) |
+| SwayFX, lock, idle | `swayfx` (built by hook 0200) `swaylock` `swayidle` | the desktop, window buttons, blur, shadows | mandatory (graphical session) |
 | Bar | `waybar` + `fonts-font-awesome` `fonts-inter` `fonts-noto` | glass bar | mandatory (graphical session) |
 | Launcher | `wofi` | Super+D, Controls menu | mandatory (graphical session) |
 | Notifications | `dunst` `libnotify-bin` | glass notifications | mandatory (graphical session) |
@@ -510,7 +513,6 @@ for programs that are installed; override with `GLASS_NS_BAR`,
 | Session plumbing | `dbus-user-session` `dbus-bin` `procps` | env export, single-instance checks | mandatory |
 | Network | `network-manager` (base) + `network-manager-gnome` (`nm-applet`, `nm-connection-editor`) | Wi-Fi/Ethernet UI and password prompts | mandatory for the network tray; without it `luxenos-network` falls back to `nmtui` |
 | GTK theme tools | `nwg-look`, `swappy`, `grim`, `slurp` | Controls menu, screenshots | optional |
-| SwayFX | built from pinned upstream sources by the ISO hook | blur, rounded windows, shadows | bundled |
 | LuxenOS apps | `python3-gi` `python3-gi-cairo` `gir1.2-gtk-4.0` `gir1.2-gtk4layershell-1.0` `python3-apt` | launcher, dock, Quick Settings, overview, Software Center, System Monitor, Restore Center, welcome | mandatory (checked by hook 0400) |
 | Night light, file search | `wlsunset`, `plocate` | Quick Settings, launcher | optional (shown as unavailable / folder scan) |
 | Hardware Manager | `pciutils` `usbutils` `mokutil` (+ `fwupd`) | device lists, Secure Boot state | in `luxenos-system.list.chroot`; missing tools give empty sections |
@@ -642,9 +644,15 @@ why. After a rollback the old system is kept as `@.before-rollback-DATE`
 set a place in the widget settings.
 
 
+**`su -` says "Authentication failure" but `sudo` works.** Systems installed
+from an image before the fix for #33 have no root password. Set one with
+`sudo passwd root`, or use `sudo -i` for a root shell. Newer installers set it:
+Calamares uses your own password unless you untick "Use the same password for
+the administrator account".
+
 **The greetd login appears, but Sway does not start after authentication.**
 Check `systemctl status greetd` and `journalctl -u greetd -b`. Verify
-`/etc/greetd/config.toml` launches `/usr/local/bin/sway --config /etc/greetd/sway-config`,
+`/etc/greetd/config.toml` launches `/usr/local/bin/luxenos-sway-session --config /etc/greetd/sway-config`,
 that `wlgreet` is installed, and ensure Sway and its
 Wayland dependencies are installed. If Sway exits immediately, try running
 `sway` from a separate TTY and inspect `journalctl -b` for GPU/Mesa errors.
@@ -652,8 +660,8 @@ Wayland dependencies are installed. If Sway exits immediately, try running
 **No blur / rounded windows.**
 Check `luxenos-glass status` for `compositor fx yes` and run
 `luxenos-glass apply --debug`. The ISO build should fail if SwayFX did not
-compile; if this appears after installation, check whether `/usr/local/bin/sway`
-is present and inspect the build log.
+compile; if this appears after installation, check that `dpkg -s swayfx` says
+"installed" and `sway --version` names SwayFX.
 
 **Bar, launcher or notifications look unstyled.**
 ```sh

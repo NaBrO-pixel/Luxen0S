@@ -169,6 +169,13 @@ def iter_windows(tree):
     yield from walk(tree, None, None)
 
 
+def maximized_outputs(tree):
+    """Names of the outputs showing a maximized window (LuxenOS's SwayFX reports
+    "maximized"; a minimized window or one on a hidden workspace is not visible)."""
+    return {out for node, _, out in iter_windows(tree)
+            if node.get("maximized") and node.get("visible")}
+
+
 def workspaces_with_windows(tree):
     """[{name, num, output, focused, visible, windows: [node...]}] in tree order,
     without the scratchpad pseudo-workspace."""
