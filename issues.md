@@ -110,6 +110,20 @@ latest review pass.
 25. **Black bars in VMs (#31)** - wlroots reads a display's modes only when it
     is connected, so it ignored the new size sent when the VM window changes.
     `luxenos-display-fit` applies it.
+26. **Maximized windows stopped above the dock (#32)** - the title bar patch
+    sized them to the workspace, which excludes gaps and the dock's space, and
+    a lone tiled window already showed "restore down". Maximized windows now
+    fill the usable area and SwayFX reports `maximized` over IPC; the dock on
+    that monitor gives up its space and hides at the edge.
+27. **`su -` always failed (#33)** - Debian's Calamares settings and our preseed
+    left root without a password. `users.conf` now sets one (the user's own by
+    default); the Debian installer asks for one. sudo is unchanged.
+28. **SwayFX was an untracked copy in /usr/local next to stock Sway** - it is
+    now a protected `swayfx` package that replaces and provides `sway`.
+29. **A hidden dock could not be brought back** - `DOCK_AUTOHIDE=yes` left a
+    fully transparent handle, for which GTK may attach no buffer: the dock was
+    not on screen and never felt the pointer. The handle now has a faint fill
+    and reaches the screen edge. `tools/window-button-test` covers it.
 
 ## Already resolved earlier (original findings)
 

@@ -13,8 +13,5 @@ export QT_QPA_PLATFORMTHEME=qt6ct
 if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -q --vm 2>/dev/null; then
     export WLR_NO_HARDWARE_CURSORS=1
 fi
-# Prefer the bundled SwayFX; stock Sway is the packaged fallback.
-if [ -x /usr/local/bin/sway ]; then
-    exec /usr/local/bin/sway "$@"
-fi
-exec sway "$@"
+# SwayFX, from the mandatory "swayfx" package.
+exec /usr/bin/sway "$@"

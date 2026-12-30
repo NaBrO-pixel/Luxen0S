@@ -121,7 +121,9 @@ window.lx-layer .lx-dock-item.focused { background-color: @glass_accent_soft; }
     background-color: @glass_fg_dim;
 }
 .lx-dot.focused { background-color: @glass_accent; min-width: 12px; }
-.lx-dock-handle { min-height: 4px; min-width: 4px; background: transparent; }
+/* Not fully transparent: GTK attaches no buffer to a window with nothing to
+   draw, and a hidden dock that is not on screen never feels the pointer. */
+.lx-dock-handle { min-height: 4px; min-width: 4px; background-color: alpha(@glass_fg, 0.02); }
 .lx-dock-separator { min-width: 1px; min-height: 1px; background-color: @glass_border; margin: 6px 4px; }
 
 /* Workspace overview: the panel covers the whole monitor. */

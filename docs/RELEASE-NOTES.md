@@ -52,6 +52,15 @@ removed.
   `exec_always luxenos-display-fit` to it, and the Super+M lines from
   `/etc/skel/.config/sway/config` if wanted.
 
+### Fixed: maximized windows, root password; SwayFX mandatory
+- Maximize (#32): a maximized window fills the screen below the bar, without
+  gaps, and the dock hides (touch the screen edge to bring it out). A single
+  tiled window is no longer treated as maximized already: its button maximizes.
+- `su -` (#33): both installers now set a root password; Calamares uses the
+  user's own by default. On an installed system: `sudo passwd root`.
+- SwayFX is now the mandatory `swayfx` package. It replaces Debian's `sway`,
+  which is no longer in the image, and is protected against removal.
+
 ### Debian 14
 - Package lists are release-aware (live-build conditionals);
   `tools/expand-package-lists`; CI resolves trixie and (informationally) forky.
