@@ -262,7 +262,7 @@ def main(argv=None):
             pos = s["DOCK_POSITION"]
             horizontal = pos == "bottom"
             # Hiding, the dock must reach the screen edge to feel the pointer
-            # there; its handle then makes the gap.
+            # there.
             margin = 0 if self.autohide else 6
             anchors = (pos,)
             ui.make_layer(self, "luxenos-dock", layer="top", anchors=anchors,
@@ -293,15 +293,23 @@ def main(argv=None):
             else:
                 self.outer.append(self.revealer)
                 self.outer.append(self.handle)
-            self.handle.set_visible(self.autohide)
-            self.revealer.set_reveal_child(not self.autohide)
+            for edge in ("bottom", "left", "right"):
+                (self.panel.add_css_class if self.autohide and edge == pos
+                 else self.panel.remove_css_class)("lx-flush-" + edge)
+            self.show_panel(not self.autohide)
+
+        def show_panel(self, show):
+            """The handle is only there while the panel is not: Liquid Glass covers
+            the whole surface and would include it."""
+            self.handle.set_visible(not show)
+            self.revealer.set_reveal_child(show)
 
         def reveal(self, show):
             if self.hide_source:
                 GLib.source_remove(self.hide_source)
                 self.hide_source = None
             if show or not self.autohide:
-                self.revealer.set_reveal_child(True)
+                self.show_panel(True)
 
         def schedule_hide(self):
             if not self.autohide or self.hide_source:
@@ -312,7 +320,7 @@ def main(argv=None):
             self.hide_source = None
             if self.app.menu_open or self.has_focus_within():
                 return False
-            self.revealer.set_reveal_child(False)
+            self.show_panel(False)
             return False
 
         def has_focus_within(self):

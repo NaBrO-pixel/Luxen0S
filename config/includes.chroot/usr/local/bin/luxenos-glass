@@ -17,7 +17,9 @@
 #   live compositor settings over the Sway IPC       gaps, borders, and - only
 #                                                    on SwayFX - blur, rounded
 #                                                    corners, shadows, layer
-#                                                    effects
+#                                                    effects and Liquid Glass
+#                                                    (refraction, edge lens,
+#                                                    highlights)
 #
 # Files this script does not own (no "luxenos-glass: managed" marker, e.g. after
 # you hand-edited them or used nwg-look) are never overwritten.
@@ -161,17 +163,26 @@ preset_values() {
             P_BLUR=no P_OPACITY=88 P_BORDER_OPACITY=20 P_SHADOW=0 P_RADIUS=14
             P_BLUR_RADIUS=0 P_BLUR_PASSES=1 P_SATURATION=100 P_BLUR_NOISE=0
             P_BLUR_BRIGHTNESS=100 P_BLUR_CONTRAST=100 P_ANIM_MS=0 P_GAPS=4 P_DIM=0
-            P_HIGHLIGHT=10 ;;
+            P_HIGHLIGHT=10
+            P_LIQUID=no P_BEZEL=12 P_THICKNESS=150 P_REFRACTION=150 P_CHROMATIC=0
+            P_SPECULAR_OPACITY=20 P_LIQUID_BRIGHTNESS=100 P_LIQUID_SATURATION=100
+            P_LIQUID_NOISE=0 ;;
         rich)
             P_BLUR=yes P_OPACITY=50 P_BORDER_OPACITY=38 P_SHADOW=65 P_RADIUS=26
-            P_BLUR_RADIUS=8 P_BLUR_PASSES=3 P_SATURATION=160 P_BLUR_NOISE=2
+            P_BLUR_RADIUS=3 P_BLUR_PASSES=1 P_SATURATION=130 P_BLUR_NOISE=0
             P_BLUR_BRIGHTNESS=105 P_BLUR_CONTRAST=110 P_ANIM_MS=220 P_GAPS=10 P_DIM=6
-            P_HIGHLIGHT=22 ;;
+            P_HIGHLIGHT=22
+            P_LIQUID=yes P_BEZEL=40 P_THICKNESS=260 P_REFRACTION=160 P_CHROMATIC=90
+            P_SPECULAR_OPACITY=60 P_LIQUID_BRIGHTNESS=105 P_LIQUID_SATURATION=125
+            P_LIQUID_NOISE=1 ;;
         *)
             P_BLUR=yes P_OPACITY=62 P_BORDER_OPACITY=30 P_SHADOW=40 P_RADIUS=20
-            P_BLUR_RADIUS=5 P_BLUR_PASSES=2 P_SATURATION=135 P_BLUR_NOISE=2
+            P_BLUR_RADIUS=2 P_BLUR_PASSES=1 P_SATURATION=115 P_BLUR_NOISE=0
             P_BLUR_BRIGHTNESS=98 P_BLUR_CONTRAST=98 P_ANIM_MS=160 P_GAPS=8 P_DIM=0
-            P_HIGHLIGHT=16 ;;
+            P_HIGHLIGHT=16
+            P_LIQUID=yes P_BEZEL=28 P_THICKNESS=220 P_REFRACTION=150 P_CHROMATIC=50
+            P_SPECULAR_OPACITY=40 P_LIQUID_BRIGHTNESS=100 P_LIQUID_SATURATION=115
+            P_LIQUID_NOISE=1 ;;
     esac
 }
 
@@ -185,10 +196,10 @@ intensity_values() {
     I_SHADOW=$((_i * 75 / 100))
     I_RADIUS=$((9 + _i * 20 / 100))
     if [ "$_i" -le 10 ]; then I_BLUR=no; I_BLUR_RADIUS=0
-    else I_BLUR=yes; I_BLUR_RADIUS=$((1 + (_i - 11) * 7 / 89)); fi
-    I_BLUR_PASSES=$((1 + _i * 2 / 100))
-    I_SATURATION=$((100 + _i * 70 / 100))
-    I_BLUR_NOISE=$((_i * 3 / 100))
+    else I_BLUR=yes; I_BLUR_RADIUS=$((1 + (_i - 11) * 2 / 89)); fi
+    I_BLUR_PASSES=1
+    I_SATURATION=$((100 + _i * 30 / 100))
+    I_BLUR_NOISE=0
     I_BLUR_BRIGHTNESS=$((100 + _i * 5 / 100))
     I_BLUR_CONTRAST=$((100 + _i * 12 / 100))
     I_ANIM_MS=$((_i * 2))
@@ -198,6 +209,16 @@ intensity_values() {
     I_BORDER_WIDTH=$((1 + _i / 70))
     I_HIGHLIGHT=$((_i * 30 / 100))
     I_SHEEN=yes
+    # The lens: a wider and thicker rim, stronger colour fringes and highlights.
+    if [ "$_i" -le 10 ]; then I_LIQUID=no; else I_LIQUID=yes; fi
+    I_BEZEL=$((10 + _i * 34 / 100))
+    I_THICKNESS=$((140 + _i * 14 / 10))
+    I_REFRACTION=$((140 + _i * 20 / 100))
+    I_CHROMATIC=$((_i * 9 / 10))
+    I_SPECULAR_OPACITY=$((15 + _i * 40 / 100))
+    I_LIQUID_BRIGHTNESS=$((100 + _i * 5 / 100))
+    I_LIQUID_SATURATION=$((100 + _i * 25 / 100))
+    I_LIQUID_NOISE=1
     I_ENABLE=yes
     if [ "$_i" -eq 0 ]; then
         I_ENABLE=no I_OPACITY=100 I_BORDER_OPACITY=0 I_SHADOW=0 I_RADIUS=0 I_GAPS=0
@@ -314,6 +335,10 @@ resolve_config() {
         P_ANIM_MS=$I_ANIM_MS P_GAPS=$I_GAPS P_DIM=$I_DIM
         P_SHEEN=$I_SHEEN P_HIGHLIGHT=$I_HIGHLIGHT
         P_FALLBACK_OPACITY=$I_FALLBACK_OPACITY P_BORDER_WIDTH=$I_BORDER_WIDTH
+        P_LIQUID=$I_LIQUID P_BEZEL=$I_BEZEL P_THICKNESS=$I_THICKNESS
+        P_REFRACTION=$I_REFRACTION P_CHROMATIC=$I_CHROMATIC
+        P_SPECULAR_OPACITY=$I_SPECULAR_OPACITY P_LIQUID_BRIGHTNESS=$I_LIQUID_BRIGHTNESS
+        P_LIQUID_SATURATION=$I_LIQUID_SATURATION P_LIQUID_NOISE=$I_LIQUID_NOISE
         if [ "$GLASS_INTENSITY" -eq 0 ] && [ -z "$ENABLE_EXPLICIT" ]; then
             GLASS_ENABLE=no
         fi
@@ -328,6 +353,13 @@ resolve_config() {
     : "${GLASS_GAPS:=$P_GAPS}" "${GLASS_DIM_INACTIVE:=$P_DIM}" "${GLASS_BORDER_WIDTH:=$P_BORDER_WIDTH}"
     : "${GLASS_SHEEN:=$P_SHEEN}" "${GLASS_HIGHLIGHT_OPACITY:=$P_HIGHLIGHT}"
     : "${GLASS_FALLBACK_OPACITY:=$P_FALLBACK_OPACITY}"
+    : "${GLASS_LIQUID:=$P_LIQUID}" "${GLASS_LIQUID_WINDOWS:=yes}"
+    : "${GLASS_LIQUID_SURFACE:=convex_squircle}" "${GLASS_LIQUID_BEZEL:=$P_BEZEL}"
+    : "${GLASS_LIQUID_THICKNESS:=$P_THICKNESS}" "${GLASS_LIQUID_REFRACTION:=$P_REFRACTION}"
+    : "${GLASS_LIQUID_CHROMATIC:=$P_CHROMATIC}" "${GLASS_LIQUID_SPECULAR:=yes}"
+    : "${GLASS_LIQUID_SPECULAR_OPACITY:=$P_SPECULAR_OPACITY}" "${GLASS_LIQUID_SPECULAR_ANGLE:=300}"
+    : "${GLASS_LIQUID_BRIGHTNESS:=$P_LIQUID_BRIGHTNESS}" "${GLASS_LIQUID_SATURATION:=$P_LIQUID_SATURATION}"
+    : "${GLASS_LIQUID_NOISE:=$P_LIQUID_NOISE}"
 
     enum GLASS_BLUR yes yes no
     enum GLASS_SHEEN yes yes no
@@ -335,10 +367,10 @@ resolve_config() {
     num GLASS_BORDER_OPACITY 0 100 30
     num GLASS_SHADOW 0 100 40
     num GLASS_RADIUS 0 40 20
-    num GLASS_BLUR_RADIUS 0 10 5
-    num GLASS_BLUR_PASSES 1 6 2
-    num GLASS_SATURATION 0 200 135
-    num GLASS_BLUR_NOISE 0 30 2
+    num GLASS_BLUR_RADIUS 0 10 2
+    num GLASS_BLUR_PASSES 1 6 1
+    num GLASS_SATURATION 0 200 115
+    num GLASS_BLUR_NOISE 0 30 0
     num GLASS_BLUR_BRIGHTNESS 0 200 98
     num GLASS_BLUR_CONTRAST 0 200 98
     num GLASS_ANIM_MS 0 2000 160
@@ -348,6 +380,19 @@ resolve_config() {
     num GLASS_FONT_SIZE 8 24 13
     num GLASS_FALLBACK_OPACITY 0 100 82
     num GLASS_HIGHLIGHT_OPACITY 0 30 16
+    enum GLASS_LIQUID yes yes no
+    enum GLASS_LIQUID_WINDOWS yes yes no
+    enum GLASS_LIQUID_SURFACE convex_squircle convex_circle convex_squircle concave lip
+    enum GLASS_LIQUID_SPECULAR yes yes no
+    num GLASS_LIQUID_BEZEL 0 500 28
+    num GLASS_LIQUID_THICKNESS 0 2000 220
+    num GLASS_LIQUID_REFRACTION 100 500 150
+    num GLASS_LIQUID_CHROMATIC 0 100 50
+    num GLASS_LIQUID_SPECULAR_OPACITY 0 100 40
+    num GLASS_LIQUID_SPECULAR_ANGLE 0 360 300
+    num GLASS_LIQUID_BRIGHTNESS 0 1000 100
+    num GLASS_LIQUID_SATURATION 0 1000 115
+    num GLASS_LIQUID_NOISE 0 100 1
 
     # MIN_CONTRAST may be decimal (e.g. 4.5); keep it as hundredths.
     case $GLASS_MIN_CONTRAST in
@@ -378,6 +423,9 @@ resolve_effective() {
     fi
     BLUR_ON=no
     if [ "$FX" = yes ] && [ "$GLASS_BLUR" = yes ] && [ "$GLASS_BLUR_RADIUS" -gt 0 ]; then BLUR_ON=yes; fi
+    # Liquid Glass: panels and windows refract what is behind them.
+    LIQUID_ON=no
+    if [ "$FX" = yes ] && [ "$GLASS_LIQUID" = yes ]; then LIQUID_ON=yes; fi
 
     OPA=$GLASS_OPACITY
     if [ "$GLASS_ENABLE" = no ]; then
@@ -407,6 +455,8 @@ resolve_effective() {
     R_IN=$(( R > 12 ? R - 6 : R / 2 ))
     FONT_PT=$(( (GLASS_FONT_SIZE * 3 + 2) / 4 ))
     BAR_H=$(( GLASS_FONT_SIZE * 2 + 12 ))
+    # As one pane of glass the bar is a capsule: no rounder than half its height.
+    R_BAR=$(min2 "$R" $(( BAR_H / 2 )))
 }
 
 # --------------------------------------------- compositor detection (IPC) ---
@@ -521,7 +571,8 @@ transition_css() {
 # glint along the lower edge. The middle, where text sits, stays clear so the
 # highlight never costs contrast.
 sheen_css() {
-    if [ "$SHEEN" -eq 1 ]; then
+    # Liquid Glass reflects for real; a painted reflection would only veil it.
+    if [ "$SHEEN" -eq 1 ] && [ "$LIQUID_ON" = no ]; then
         printf 'background-image: linear-gradient(165deg, @glass_hi, rgba(255,255,255,0) 45%%, rgba(255,255,255,0) 80%%, @glass_hi_soft);'
     else
         printf 'background-image: none;'
@@ -533,12 +584,39 @@ sheen_css() {
 shadow_css() {
     _s=""
     if [ "$SHEEN" -eq 1 ]; then
-        _s="inset 0 1px 0 @glass_rim, inset 0 -1px 0 @glass_hi_soft, inset 0 0 10px @glass_hi_soft"
+        _s="inset 0 1px 0 @glass_rim, inset 0 -1px 0 @glass_hi_soft"
+        if [ "$LIQUID_ON" = no ]; then _s="$_s, inset 0 0 10px @glass_hi_soft"; fi
     fi
-    if [ "$SHADOW_A" -gt 0 ]; then
+    # The compositor draws the shadow of a pane of Liquid Glass.
+    if [ "$SHADOW_A" -gt 0 ] && [ "$LIQUID_ON" = no ]; then
         _s="${_s:+$_s, }0 2px 8px rgba(0,0,0,$(alpha "$SHADOW_A"))"
     fi
     printf 'box-shadow: %s;' "${_s:-none}"
+}
+
+# Liquid Glass works on whole surfaces, so the bar becomes one long capsule of
+# glass and its modules lie on it, instead of separate pills on a slab.
+bar_glass_css() {
+    [ "$LIQUID_ON" = yes ] || return 0
+    cat <<CSS
+
+window#waybar {
+    background-color: @glass_bg;
+    border: 1px solid @glass_border;
+    border-radius: ${R_BAR}px;
+    $(shadow_css)
+}
+#workspaces, #mode, #clock, #battery, #network, #pulseaudio, #tray,
+#custom-power-profile, #custom-notifications, #custom-quick-settings,
+#custom-controls {
+    margin: 4px 2px;
+    background-color: transparent;
+    background-image: none;
+    border-color: transparent;
+    border-radius: ${R_BAR}px;
+    box-shadow: none;
+}
+CSS
 }
 
 write_waybar() {
@@ -620,6 +698,7 @@ tooltip {
     border-radius: ${R}px;
 }
 tooltip label { color: @glass_fg; padding: 2px 4px; }
+$(bar_glass_css)
 CSS
     if [ "$GLASS_BAR_POSITION" = bottom ]; then
         BAR_MARGIN="0 $(( GLASS_GAPS + 2 )) $GLASS_GAPS $(( GLASS_GAPS + 2 ))"
@@ -880,13 +959,17 @@ write_dunst() {
     if ! is_ours "$df"; then debug "leaving user-owned $df alone"; return 0; fi
     fr=$(hex8 "$BORDER_HEX" "$BOP")
     bg=$(hex8 "$BASE" "$OPA")
+    # Stacked notifications are one surface: with Liquid Glass one pane with
+    # dividers, otherwise separate cards.
+    ngap=$(( GLASS_GAPS > 0 ? GLASS_GAPS : 4 ))
+    if [ "$LIQUID_ON" = yes ]; then ngap=0; fi
     install_file "$df" <<CONF
 # $MARK by luxenos-glass; edit /etc/luxenos/glass.conf instead.
 [global]
     font = $GLASS_FONT $(( GLASS_FONT_SIZE - 2 ))
     corner_radius = $R
     frame_width = $GLASS_BORDER_WIDTH
-    gap_size = $(( GLASS_GAPS > 0 ? GLASS_GAPS : 4 ))
+    gap_size = $ngap
     padding = 14
     horizontal_padding = 18
     highlight = "$GLASS_ACCENT"
@@ -905,6 +988,17 @@ write_dunst() {
     background = "$bg"
     foreground = "$TEXT"
     frame_color = "$CRIT"
+CONF
+}
+
+# foot (included by ~/.config/foot/foot.ini): the terminal is glass too. The
+# opacity obeys the same readability rules as the panels, one step stronger
+# because terminals are all text.
+write_foot() {
+    install_file "$OUT/foot.ini" <<CONF
+# $MARK by luxenos-glass; edit /etc/luxenos/glass.conf instead.
+[colors]
+alpha=$(alpha "$( [ "$GLASS_LIQUID_WINDOWS" = yes ] && echo "$(( (OPA + OPA_STRONG) / 2 ))" || echo 100 )")
 CONF
 }
 
@@ -933,22 +1027,48 @@ apply_gsettings() {
 
 OK_CMDS=0
 BAD_CMDS=0
-# sm COMMAND : run one compositor command; failure is logged, never fatal.
-sm() {
-    if _out=$(swaymsg "$1" 2>&1); then
-        OK_CMDS=$((OK_CMDS + 1))
-        return 0
+SM_QUEUE=""
+# sm COMMAND : queue one compositor command.
+sm() { SM_QUEUE="$SM_QUEUE$1
+"; }
+
+# sm_flush : send the queue in one request, so the whole look changes in one
+# step. If any command is refused, each one is sent on its own: failure is
+# logged, never fatal, and does not stop the others.
+sm_flush() {
+    [ -n "$SM_QUEUE" ] || return 0
+    _n=$(printf '%s' "$SM_QUEUE" | grep -c .)
+    if swaymsg "$(printf '%s' "$SM_QUEUE" | tr '\n' ';')" >/dev/null 2>&1; then
+        OK_CMDS=$((OK_CMDS + _n))
+    else
+        while IFS= read -r _cmd; do
+            [ -n "$_cmd" ] || continue
+            if _out=$(swaymsg "$_cmd" 2>&1 </dev/null); then
+                OK_CMDS=$((OK_CMDS + 1))
+                continue
+            fi
+            BAD_CMDS=$((BAD_CMDS + 1))
+            _out=$(printf '%s' "$_out" | tr '\n' ' ' | cut -c1-160)
+            debug "compositor refused '$_cmd': $_out"
+        done <<EOQ
+$SM_QUEUE
+EOQ
     fi
-    BAD_CMDS=$((BAD_CMDS + 1))
-    _out=$(printf '%s' "$_out" | tr '\n' ' ' | cut -c1-160)
-    debug "compositor refused '$1': $_out"
-    return 1
+    SM_QUEUE=""
 }
 
 # layer_fx NAMESPACES KIND : KIND bar|panel
 layer_fx() {
     for ns in $1; do
         sm "layer_effects \"$ns\" \"reset\""
+        if [ "$LIQUID_ON" = yes ]; then
+            # One pane of glass: lens, blur and shadow share its outline.
+            if [ "$BLUR_ON" = yes ]; then sm "layer_effects \"$ns\" \"blur enable\""; fi
+            sm "layer_effects \"$ns\" \"corner_radius $( [ "$2" = bar ] && echo "$R_BAR" || echo "$R" )\""
+            if [ "$GLASS_SHADOW" -gt 0 ]; then sm "layer_effects \"$ns\" \"shadows enable\""; fi
+            sm "layer_effects \"$ns\" \"liquid_glass enable\""
+            continue
+        fi
         [ "$BLUR_ON" = yes ] || continue
         sm "layer_effects \"$ns\" \"blur enable\""
         sm "layer_effects \"$ns\" \"blur_ignore_transparent enable\""
@@ -957,6 +1077,26 @@ layer_fx() {
             if [ "$GLASS_SHADOW" -gt 0 ]; then sm "layer_effects \"$ns\" \"shadows enable\""; fi
         fi
     done
+}
+
+# apply_liquid : every Liquid Glass control of SwayFX Enhanced. The values are
+# shared by all panels and windows; layer_fx turns the effect on per panel.
+apply_liquid() {
+    if [ "$LIQUID_ON" = no ]; then sm "liquid_glass disable"; return 0; fi
+    sm "liquid_glass_surface $GLASS_LIQUID_SURFACE"
+    sm "liquid_glass_bezel_width $GLASS_LIQUID_BEZEL"
+    sm "liquid_glass_thickness $(pct_float "$GLASS_LIQUID_THICKNESS")"
+    sm "liquid_glass_refraction_index $(pct_float "$GLASS_LIQUID_REFRACTION")"
+    sm "liquid_glass_chromatic_aberration $GLASS_LIQUID_CHROMATIC"
+    if [ "$GLASS_LIQUID_SPECULAR" = yes ]; then sm "liquid_glass_specular on"
+    else sm "liquid_glass_specular off"; fi
+    sm "liquid_glass_specular_opacity $(pct_float "$GLASS_LIQUID_SPECULAR_OPACITY")"
+    sm "liquid_glass_specular_angle $GLASS_LIQUID_SPECULAR_ANGLE"
+    sm "liquid_glass_brightness_boost $(pct_float "$GLASS_LIQUID_BRIGHTNESS")"
+    sm "liquid_glass_saturation_boost $(pct_float "$GLASS_LIQUID_SATURATION")"
+    sm "liquid_glass_noise_intensity $(pct_float "$GLASS_LIQUID_NOISE")"
+    if [ "$GLASS_LIQUID_WINDOWS" = yes ]; then sm "liquid_glass enable"
+    else sm "liquid_glass disable"; fi
 }
 
 apply_sway() {
@@ -988,6 +1128,7 @@ apply_sway() {
 
     if [ "$COMP" != swayfx ]; then
         debug "stock Sway: blur, rounded windows and shadows unavailable; panels use tinted translucency"
+        sm_flush
         return 0
     fi
 
@@ -1015,10 +1156,20 @@ apply_sway() {
             sm "shadows disable"
         fi
         sm "default_dim_inactive $(pct_float "$GLASS_DIM_INACTIVE")"
+        apply_liquid
     else
         # Effects switched off (GLASS_EFFECTS=off or flat theme): undo them.
         sm "corner_radius 0"; sm "blur disable"; sm "shadows disable"
         sm "default_dim_inactive 0.00"
+        sm "liquid_glass disable"
+    fi
+    # Windows open, move and go fullscreen with the same pace as the panels.
+    sm "animation_duration_ms $GLASS_ANIM_MS"
+    if [ "$GLASS_ANIM_MS" -gt 0 ]; then
+        sm "fullscreen_anim enable"
+        sm "fullscreen_anim_duration_ms $(( GLASS_ANIM_MS * 2 ))"
+    else
+        sm "fullscreen_anim disable"
     fi
 
     found=0
@@ -1042,6 +1193,7 @@ apply_sway() {
         fi
     done
     if [ "$found" -eq 0 ]; then debug "no layer-shell components found"; fi
+    sm_flush
     debug "compositor commands: $OK_CMDS applied, $BAD_CMDS refused"
 }
 
@@ -1065,6 +1217,7 @@ cmd_apply() {
     write_shell
     write_qt
     write_dunst
+    write_foot
     if [ "$mode" != --files-only ]; then
         apply_gsettings
         apply_sway
@@ -1094,12 +1247,22 @@ clear_intensity_keys() {
     CUR_TMP=$tmp
     while IFS= read -r l || [ -n "$l" ]; do
         case $l in
-            GLASS_ENABLE=*|GLASS_PRESET=*|GLASS_INTENSITY=*|GLASS_BLUR=*|GLASS_OPACITY=*|GLASS_BORDER_OPACITY=*|GLASS_SHADOW=*|GLASS_RADIUS=*|GLASS_BLUR_RADIUS=*|GLASS_BLUR_PASSES=*|GLASS_SATURATION=*|GLASS_BLUR_NOISE=*|GLASS_BLUR_BRIGHTNESS=*|GLASS_BLUR_CONTRAST=*|GLASS_ANIM_MS=*|GLASS_GAPS=*|GLASS_DIM_INACTIVE=*|GLASS_BORDER_WIDTH=*|GLASS_SHEEN=*|GLASS_HIGHLIGHT_OPACITY=*|GLASS_FALLBACK_OPACITY=*) ;;
+            GLASS_ENABLE=*|GLASS_PRESET=*|GLASS_INTENSITY=*|GLASS_BLUR=*|GLASS_OPACITY=*|GLASS_BORDER_OPACITY=*|GLASS_SHADOW=*|GLASS_RADIUS=*|GLASS_BLUR_RADIUS=*|GLASS_BLUR_PASSES=*|GLASS_SATURATION=*|GLASS_BLUR_NOISE=*|GLASS_BLUR_BRIGHTNESS=*|GLASS_BLUR_CONTRAST=*|GLASS_ANIM_MS=*|GLASS_GAPS=*|GLASS_DIM_INACTIVE=*|GLASS_BORDER_WIDTH=*|GLASS_SHEEN=*|GLASS_HIGHLIGHT_OPACITY=*|GLASS_FALLBACK_OPACITY=*|GLASS_LIQUID=*|GLASS_LIQUID_BEZEL=*|GLASS_LIQUID_THICKNESS=*|GLASS_LIQUID_REFRACTION=*|GLASS_LIQUID_CHROMATIC=*|GLASS_LIQUID_SPECULAR_OPACITY=*|GLASS_LIQUID_BRIGHTNESS=*|GLASS_LIQUID_SATURATION=*|GLASS_LIQUID_NOISE=*) ;;
             *) printf '%s\n' "$l" ;;
         esac
     done < "$USER_CONF" > "$tmp"
     mv -f "$tmp" "$USER_CONF" || die "cannot update $USER_CONF"
     CUR_TMP=""
+}
+
+# set_liquid_keys P|I : store the Liquid Glass values of a preset or intensity.
+set_liquid_keys() {
+    for _k in LIQUID BEZEL THICKNESS REFRACTION CHROMATIC SPECULAR_OPACITY \
+              LIQUID_BRIGHTNESS LIQUID_SATURATION LIQUID_NOISE; do
+        eval "_v=\$${1}_$_k"
+        case $_k in LIQUID*) ;; *) _k=LIQUID_$_k ;; esac
+        set_user_key "GLASS_$_k" "$_v"
+    done
 }
 
 cmd_intensity() {
@@ -1130,6 +1293,7 @@ cmd_intensity() {
     set_user_key GLASS_BORDER_WIDTH "$I_BORDER_WIDTH"
     set_user_key GLASS_SHEEN "$I_SHEEN"
     set_user_key GLASS_HIGHLIGHT_OPACITY "$I_HIGHLIGHT"
+    set_liquid_keys I
     cmd_apply || return $?
     reload_ui
 }
@@ -1201,6 +1365,7 @@ compositor        $COMP
   detected by     $COMP_HOW
 compositor fx     $FX  (GLASS_EFFECTS=$GLASS_EFFECTS)
 blur active       $BLUR_ON  (radius $GLASS_BLUR_RADIUS, passes $GLASS_BLUR_PASSES)
+liquid glass      $LIQUID_ON  ($GLASS_LIQUID_SURFACE, rim ${GLASS_LIQUID_BEZEL}px, refraction $(pct_float "$GLASS_LIQUID_REFRACTION"), windows: $GLASS_LIQUID_WINDOWS)
 opacity           $OPA%  (configured $GLASS_OPACITY%, min contrast $GLASS_MIN_CONTRAST:1)
 border            ${BOP}% x ${GLASS_BORDER_WIDTH}px
 radius            ${R}px
@@ -1335,6 +1500,7 @@ case "${1:-}" in
                         set_user_key GLASS_BORDER_WIDTH 0
                         set_user_key GLASS_SHEEN no
                         set_user_key GLASS_HIGHLIGHT_OPACITY 0
+                        set_user_key GLASS_LIQUID no
                         ;;
                     *)
                         case "$2" in performance) _n=25 ;; rich) _n=85 ;; *) _n=55 ;; esac
@@ -1359,6 +1525,7 @@ case "${1:-}" in
                         set_user_key GLASS_BORDER_WIDTH 1
                         set_user_key GLASS_SHEEN yes
                         set_user_key GLASS_HIGHLIGHT_OPACITY "$P_HIGHLIGHT"
+                        set_liquid_keys P
                         ;;
                 esac
                 ;;

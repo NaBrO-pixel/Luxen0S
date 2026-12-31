@@ -103,6 +103,10 @@ window.lx-layer .lx-tile:disabled { opacity: 0.45; }
 
 /* Dock. */
 .lx-dock { padding: 6px 10px; }
+/* An auto-hiding dock touches the screen edge; the glass is square there too. */
+.lx-dock.lx-flush-bottom { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.lx-dock.lx-flush-left { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.lx-dock.lx-flush-right { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 window.lx-layer .lx-dock-item {
     padding: 4px;
     margin: 0;

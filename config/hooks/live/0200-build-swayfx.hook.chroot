@@ -1,12 +1,15 @@
 #!/bin/sh
-# Build a pinned SwayFX release for Debian 13 (Trixie) and install it as the
-# Debian package "swayfx": /usr/bin/swayfx and its private libraries. It is the
-# default compositor and Protected, so apt and dpkg refuse to remove it without
-# an explicit override. Debian's stock sway is installed next to it: it is the
-# other choice in Settings > Compositor (luxenos-compositor), and it owns the
-# files both share (swaymsg, swaybar, swaynag, /etc/sway, portal settings).
-# SwayFX 0.5.3 uses SceneFX 0.4.1 and wlroots 0.19.0; keep these versions
-# together to avoid ABI/API mismatches with the distro's wlroots 0.18.
+# Build a pinned revision of SwayFX Enhanced (SwayFX with real Liquid Glass:
+# refraction, edge lens, chromatic aberration, specular highlights) for Debian
+# 13 (Trixie) and install it as the Debian package "swayfx-enhanced":
+# /usr/bin/swayfx and its private libraries. It is the default compositor and
+# Protected, so apt and dpkg refuse to remove it without an explicit override.
+# Debian's stock sway is installed next to it: it is the other choice in
+# Settings > Compositor (luxenos-compositor), and it owns the files both share
+# (swaymsg, swaybar, swaynag, /etc/sway, portal settings).
+# SwayFX Enhanced 0.5.3 uses SceneFX Enhanced 0.4.1 and wlroots 0.19.0; keep
+# these revisions together to avoid ABI/API mismatches with the distro's
+# wlroots 0.18. Neither fork publishes tags, so they are pinned by commit.
 set -eu
 
 log() { echo "[LuxenOS SwayFX] $*" >&2; }
@@ -40,7 +43,9 @@ done
 # shellcheck disable=SC2086  # word-split package list
 apt-get install -y --no-install-recommends hwdata xwayland $BUILD_DEPS
 
-PKG_VERSION=0.5.3+luxenos3
+PKG_VERSION=0.5.3+enhanced1+luxenos1
+SWAYFX_COMMIT=21f81947114bd4c7bfb56bc7a870cd2c4263f635
+SCENEFX_COMMIT=33b68370343733d33a9f159547e049b00e9e27cf
 build_root="$(mktemp -d /tmp/luxenos-swayfx.XXXXXX)"
 STAGE=$build_root/stage
 cleanup() { rm -rf "$build_root"; }
@@ -48,20 +53,30 @@ trap cleanup EXIT HUP INT TERM
 chmod 755 "$build_root"   # apt's download user reads the finished .deb here
 cd "$build_root"
 
-log "Fetching pinned SwayFX 0.5.3 sources"
-git clone --depth 1 --branch 0.5.3 https://github.com/WillPower3309/swayfx.git swayfx
+# fetch_commit URL COMMIT DIR: git checks the content against the commit id.
+fetch_commit() {
+    git init -q "$3"
+    git -C "$3" fetch -q --depth 1 "$1" "$2"
+    git -C "$3" -c advice.detachedHead=false checkout -q FETCH_HEAD
+    [ "$(git -C "$3" rev-parse HEAD)" = "$2" ] \
+        || { log "ERROR: $1 did not deliver commit $2"; exit 1; }
+}
+
+log "Fetching pinned SwayFX Enhanced sources"
+fetch_commit https://github.com/CreitinGameplays/swayfx-enhanced.git "$SWAYFX_COMMIT" swayfx
 cd swayfx
 mkdir -p subprojects
-git clone --depth 1 --branch 0.4.1 https://github.com/wlrfx/scenefx.git subprojects/scenefx
+fetch_commit https://github.com/CreitinGameplays/scenefx-enhanced.git "$SCENEFX_COMMIT" subprojects/scenefx
 git clone --depth 1 --branch 0.19.0 https://gitlab.freedesktop.org/wlroots/wlroots.git subprojects/wlroots
 
 # Close / minimize / maximize buttons in window title bars. The sources are
 # pinned, so a patch that does not apply is a build error, not a warning.
-log "Applying the LuxenOS window button patch"
+log "Applying the LuxenOS window button and Liquid Glass patches"
 git apply --verbose /usr/share/luxenos/swayfx/titlebar-buttons.patch
+git -C subprojects/scenefx apply --verbose /usr/share/luxenos/swayfx/liquid-glass-scenefx.patch
 
 # SceneFX and wlroots go to a private directory (found through the run path):
-# they are SwayFX's own and must not clash with Debian's libwlroots packages.
+# they are SwayFX Enhanced's own and must not clash with Debian's libwlroots packages.
 LIBDIR=lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/swayfx
 log "Configuring and compiling SwayFX (pinned SceneFX/wlroots subprojects)"
 meson setup build --prefix=/usr --sysconfdir=/etc --libdir="$LIBDIR" \
@@ -80,36 +95,40 @@ install -Dm644 "$STAGE/usr/share/man/man5/sway.5" "$build_root/pkg/usr/share/man
 gzip -9n "$build_root/pkg/usr/share/man/man5/swayfx.5"
 STAGE=$build_root/pkg
 find "$STAGE/usr/bin" "$STAGE/usr/$LIBDIR" -type f -exec strip --strip-unneeded {} +
-install -Dm644 LICENSE "$STAGE/usr/share/doc/swayfx/copyright"
+install -Dm644 LICENSE "$STAGE/usr/share/doc/swayfx-enhanced/copyright"
 
 # Runtime dependencies as real package dependencies: purging the build
 # packages below (and any later autoremove) then keeps them.
 mkdir debian
-printf 'Source: swayfx\n\nPackage: swayfx\nArchitecture: any\n' > debian/control
+printf 'Source: swayfx-enhanced\n\nPackage: swayfx-enhanced\nArchitecture: any\n' > debian/control
 shlibs=$(dpkg-shlibdeps -O --ignore-missing-info -l"$STAGE/usr/$LIBDIR" \
     "$STAGE"/usr/bin/* "$STAGE/usr/$LIBDIR"/*.so | sed -n 's/^shlibs:Depends=//p')
 [ -n "$shlibs" ] || { log "ERROR: could not determine SwayFX's dependencies"; exit 1; }
 mkdir "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
-Package: swayfx
+Package: swayfx-enhanced
 Version: $PKG_VERSION
 Architecture: $(dpkg --print-architecture)
 Maintainer: LuxenOS <https://github.com/NaBrO-pixel/Luxen0S>
 Installed-Size: $(du -sk "$STAGE" | cut -f1)
 Depends: sway, libgl1-mesa-dri, swaybg, hwdata, xwayland, $shlibs
+Provides: swayfx (= 0.5.3)
+Conflicts: swayfx
+Replaces: swayfx
 Protected: yes
 Section: x11
 Priority: important
-Homepage: https://github.com/WillPower3309/swayfx
+Homepage: https://github.com/CreitinGameplays/swayfx-enhanced
 Description: Wayland compositor of the LuxenOS desktop
- SwayFX (Sway with blur, shadows and rounded corners) with the LuxenOS window
- buttons. The login screen and the installer run on it, and so does the desktop
- unless the user picks stock Sway in Settings.
+ SwayFX Enhanced (Sway with refracting Liquid Glass, blur, shadows and rounded
+ corners) with the LuxenOS window buttons. The login screen and the installer
+ run on it, and so does the desktop unless the user picks stock Sway in
+ Settings.
 EOF
-dpkg-deb --root-owner-group --build "$STAGE" "$build_root/swayfx.deb"
+dpkg-deb --root-owner-group --build "$STAGE" "$build_root/swayfx-enhanced.deb"
 
-log "Installing the swayfx package next to Debian's sway"
-apt-get install -y --no-install-recommends "$build_root/swayfx.deb"
+log "Installing the swayfx-enhanced package next to Debian's sway"
+apt-get install -y --no-install-recommends "$build_root/swayfx-enhanced.deb"
 
 purge=""
 for p in $BUILD_DEPS; do
@@ -126,7 +145,7 @@ if [ -n "$missing" ]; then
     printf '%s\n' "$missing" >&2
     exit 1
 fi
-for p in swayfx sway; do
+for p in swayfx-enhanced sway; do
     if [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" != installed ]; then
         log "ERROR: the $p package is not installed"
         exit 1
@@ -135,8 +154,14 @@ done
 for f in /etc/sway/config /etc/sway/config.d/50-systemd-user.conf; do
     [ -f "$f" ] || { log "ERROR: $f is missing"; exit 1; }
 done
-if ! /usr/bin/swayfx --version 2>&1 | grep -qi swayfx; then
-    log "ERROR: /usr/bin/swayfx does not identify itself as SwayFX"
+if ! /usr/bin/swayfx --version 2>&1 | grep -qi 'swayfx.*enhanced'; then
+    log "ERROR: /usr/bin/swayfx does not identify itself as SwayFX Enhanced"
+    exit 1
+fi
+# Refraction is the point of this package: the shader must be compiled in.
+if ! grep -q liquid_glass_chromatic_aberration /usr/bin/swayfx \
+    || ! grep -qs chromatic_aberration "/usr/$LIBDIR"/libscenefx*.so*; then
+    log "ERROR: the compositor was built without Liquid Glass"
     exit 1
 fi
 if ! sway_version=$(/usr/bin/sway --version 2>&1) \

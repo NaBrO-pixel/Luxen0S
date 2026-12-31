@@ -471,16 +471,26 @@ done
     || fail "SwayFX title bar button patch is missing"
 grep -q '^ *git .*apply .*/usr/share/luxenos/swayfx/titlebar-buttons.patch' config/hooks/live/0200-build-swayfx.hook.chroot \
     || fail "hook 0200 does not apply the title bar button patch"
-# SwayFX is mandatory and the default; stock Sway is installed next to it as the
+[ -s config/includes.chroot/usr/share/luxenos/swayfx/liquid-glass-scenefx.patch ] \
+    || fail "SceneFX Liquid Glass patch is missing"
+grep -q '^ *git .*apply .*/usr/share/luxenos/swayfx/liquid-glass-scenefx.patch' config/hooks/live/0200-build-swayfx.hook.chroot \
+    || fail "hook 0200 does not apply the Liquid Glass patch"
+# The forks have no release tags: only full commit ids are reproducible.
+for pin in SWAYFX_COMMIT SCENEFX_COMMIT; do
+    grep -qE "^$pin=[0-9a-f]{40}\$" config/hooks/live/0200-build-swayfx.hook.chroot \
+        || fail "hook 0200 does not pin $pin to a commit"
+done
+# SwayFX Enhanced is mandatory and the default; stock Sway is installed next to it as the
 # other choice in Settings > Compositor.
 grep -qx sway config/package-lists/desktop.list.chroot \
     || fail "stock sway is missing (Settings > Compositor, swaymsg, /etc/sway)"
-for field in 'Package: swayfx' 'Depends: sway,' 'Protected: yes'; do
+for field in 'Package: swayfx-enhanced$' 'Provides: swayfx ' 'Depends: sway,' 'Protected: yes'; do
     grep -q "^$field" config/hooks/live/0200-build-swayfx.hook.chroot \
-        || fail "the swayfx package lacks '$field'"
+        || fail "the swayfx-enhanced package lacks '$field'"
 done
-if grep -qE '^(Provides|Conflicts|Replaces): ' config/hooks/live/0200-build-swayfx.hook.chroot; then
-    fail "the swayfx package must be installable next to stock sway"
+if grep -E '^(Provides|Conflicts|Replaces): ' config/hooks/live/0200-build-swayfx.hook.chroot \
+    | grep -qE '[ ,]sway([ ,(]|$)'; then
+    fail "the swayfx-enhanced package must be installable next to stock sway"
 fi
 [ ! -e config/includes.chroot/usr/local/bin/sway ] \
     || fail "/usr/local/bin/sway would hide stock Sway"

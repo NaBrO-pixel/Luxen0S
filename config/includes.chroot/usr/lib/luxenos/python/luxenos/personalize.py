@@ -34,7 +34,7 @@ PRESETS = ("performance", "balanced", "rich", "flat")
 # (key, label, min, max, step, default)
 GLASS_SLIDERS = (
     ("GLASS_OPACITY", "Panel opacity (lower is more transparent)", 0, 100, 1, 62),
-    ("GLASS_BLUR_RADIUS", "Blur strength (SwayFX)", 0, 10, 1, 5),
+    ("GLASS_BLUR_RADIUS", "Blur strength (hides the refraction)", 0, 10, 1, 2),
     ("GLASS_SHADOW", "Shadows", 0, 100, 1, 40),
     ("GLASS_RADIUS", "Corner radius (panels and windows)", 0, 40, 1, 20),
     ("GLASS_BORDER_WIDTH", "Window border width", 0, 6, 1, 1),
@@ -42,6 +42,20 @@ GLASS_SLIDERS = (
     ("GLASS_GAPS", "Gaps between windows", 0, 32, 1, 8),
     ("GLASS_ANIM_MS", "Animation length (ms; 0 = none)", 0, 600, 10, 160),
 )
+# The lens itself (SwayFX Enhanced). Useful ranges; glass.conf allows more.
+LIQUID_SLIDERS = (
+    ("GLASS_LIQUID_BEZEL", "Rim width (px)", 0, 80, 1, 28),
+    ("GLASS_LIQUID_THICKNESS", "Thickness (%)", 0, 600, 10, 220),
+    ("GLASS_LIQUID_REFRACTION", "Refraction (100 air, 150 glass, 240 diamond)", 100, 300, 1, 150),
+    ("GLASS_LIQUID_CHROMATIC", "Colour fringes", 0, 100, 1, 50),
+    ("GLASS_LIQUID_SPECULAR_OPACITY", "Highlight strength (%)", 0, 100, 1, 40),
+    ("GLASS_LIQUID_SPECULAR_ANGLE", "Light direction (°)", 0, 360, 5, 300),
+    ("GLASS_LIQUID_BRIGHTNESS", "Brightness through the glass (%)", 0, 200, 1, 100),
+    ("GLASS_LIQUID_SATURATION", "Colour through the glass (%)", 0, 300, 1, 115),
+    ("GLASS_LIQUID_NOISE", "Grain (%)", 0, 20, 1, 1),
+)
+LIQUID_SURFACES = (("convex_squircle", "Soft pillow"), ("convex_circle", "Round drop"),
+                   ("concave", "Dish"), ("lip", "Raised edge"))
 DEBIAN_THEMES = (
     ("papirus-icon-theme", "Papirus icons"),
     ("breeze-icon-theme", "Breeze icons"),
@@ -305,12 +319,12 @@ def main(argv=None):
             vb = self.page("glass", "Liquid Glass")
             fx = compositor_fx()
             if fx is False:
-                vb.append(ui.label("The running compositor does not support blur, rounded windows or shadows "
+                vb.append(ui.label("The running compositor has no Liquid Glass, blur, rounded windows or shadows "
                                    "(stock Sway). Panels stay more opaque so text remains readable. "
-                                   "Switch to SwayFX in Settings › Compositor.",
+                                   "Switch to SwayFX Enhanced in Settings › Compositor.",
                                    "lx-banner warning", wrap=True))
             change = Gtk.Button(label="Change…")
-            self.row(vb, "Compositor", change, "SwayFX draws the glass effects; stock Sway has none")
+            self.row(vb, "Compositor", change, "SwayFX Enhanced draws the glass; stock Sway cannot")
             change.connect("clicked", lambda _b: ui.spawn(["luxenos-settings", "compositor"]))
             preset = Gtk.DropDown.new_from_strings([p.capitalize() for p in PRESETS])
             cur = self.values.get("GLASS_PRESET", "balanced")
@@ -324,17 +338,49 @@ def main(argv=None):
             self.row(vb, "Liquid Glass intensity", inten, "One slider for everything below (same as Accessibility)")
             inten.connect("value-changed", lambda s: self.intensity_later(int(s.get_value())))
             blur = Gtk.Switch(active=config.get_bool(self.values, "GLASS_BLUR", True))
-            self.row(vb, "Blur behind panels", blur, "Needs SwayFX")
+            self.row(vb, "Blur behind panels", blur, "Needs SwayFX Enhanced")
             blur.connect("notify::active", lambda w, _p: self.set_later("GLASS_BLUR", "yes" if w.get_active() else "no"))
             self.sliders = {}
-            for key, label, lo, hi, step, default in GLASS_SLIDERS:
+            self.add_sliders(vb, GLASS_SLIDERS)
+            vb.append(ui.label("The lens", "lx-heading"))
+            vb.append(ui.label("How panels, title bars and translucent windows bend the picture behind them. "
+                               "Needs SwayFX Enhanced.", "lx-dim lx-small", wrap=True))
+            # What a preset leaves open, luxenos-glass turns on (except Performance).
+            self.liquid = Gtk.Switch()
+            self.show_liquid()
+            self.row(vb, "Refraction", self.liquid, "Off: flat frosted glass")
+            self.liquid.connect("notify::active", self.switch_later, "GLASS_LIQUID")
+            windows = Gtk.Switch(active=config.get_bool(self.values, "GLASS_LIQUID_WINDOWS", True))
+            self.row(vb, "Glass windows", windows, "Title bars and the terminal, not only panels")
+            windows.connect("notify::active", self.switch_later, "GLASS_LIQUID_WINDOWS")
+            ids = [i for i, _n in LIQUID_SURFACES]
+            cur = self.values.get("GLASS_LIQUID_SURFACE", ids[0])
+            shape = Gtk.DropDown.new_from_strings([n for _i, n in LIQUID_SURFACES])
+            shape.set_selected(ids.index(cur) if cur in ids else 0)
+            self.row(vb, "Shape of the rim", shape)
+            shape.connect("notify::selected", lambda d, _p: self.run_glass("set", "GLASS_LIQUID_SURFACE",
+                                                                          ids[d.get_selected()]))
+            light = Gtk.Switch(active=config.get_bool(self.values, "GLASS_LIQUID_SPECULAR", True))
+            self.row(vb, "Highlights", light, "Light reflected by the rim")
+            light.connect("notify::active", self.switch_later, "GLASS_LIQUID_SPECULAR")
+            self.add_sliders(vb, LIQUID_SLIDERS)
+            vb.append(ui.label("Reduce motion is in Settings › Accessibility.", "lx-dim lx-small"))
+
+        def show_liquid(self):
+            preset = self.values.get("GLASS_PRESET", "balanced")
+            self.liquid.set_active(config.get_bool(self.values, "GLASS_LIQUID", preset != "performance"))
+
+        def switch_later(self, switch, _prop, key):
+            self.set_later(key, "yes" if switch.get_active() else "no")
+
+        def add_sliders(self, vb, sliders):
+            for key, label, lo, hi, step, default in sliders:
                 sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, lo, hi, step)
                 sc.set_size_request(260, -1)
                 sc.set_value(config.get_int(self.values, key, default, lo, hi))
                 self.row(vb, label, sc)
                 sc.connect("value-changed", lambda s, k=key: self.set_later(k, int(s.get_value())))
                 self.sliders[key] = (sc, lo, hi, default)
-            vb.append(ui.label("Reduce motion is in Settings › Accessibility.", "lx-dim lx-small"))
 
         def intensity_later(self, n):
             self.pending_id += 1
@@ -346,6 +392,7 @@ def main(argv=None):
             """Show what a preset/intensity change produced, without writing it back."""
             self.loading = True
             try:
+                self.show_liquid()
                 for key, (sc, lo, hi, default) in self.sliders.items():
                     v = config.get_int(self.values, key, default, lo, hi)
                     if int(sc.get_value()) != v:

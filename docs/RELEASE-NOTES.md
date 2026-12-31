@@ -70,6 +70,23 @@ removed.
 - If you picked a preset or an intensity before, your saved values stay; pick it
   again to get the new look.
 
+### New: real Liquid Glass (SwayFX Enhanced)
+- The mandatory compositor package is now `swayfx-enhanced`: SwayFX with a glass
+  lens that refracts what is behind a panel, with colour fringes and highlights.
+  It replaces the `swayfx` package; the command is still `swayfx`, and stock
+  Sway is still the other choice in Settings > Compositor.
+- The bar, dock, launcher, Quick Settings, overview, notifications, menus, title
+  bars and the terminal are panes of that glass. The bar is one long capsule.
+- Personalization > Liquid Glass > The lens has every control: shape, rim width,
+  thickness, refraction, colour fringes, highlights, light direction, brightness,
+  colour and grain. Presets and the intensity slider set them too; Performance
+  leaves the lens off.
+- Windows open, close and go fullscreen with an animation; Reduce motion turns
+  it off.
+- If you picked a preset or an intensity before, pick it again for the new look.
+  Existing users: to make the terminal glass, add
+  `include=~/.config/luxenos/glass/foot.ini` at the top of `~/.config/foot/foot.ini`.
+
 ### Debian 14
 - Package lists are release-aware (live-build conditionals);
   `tools/expand-package-lists`; CI resolves trixie and (informationally) forky.

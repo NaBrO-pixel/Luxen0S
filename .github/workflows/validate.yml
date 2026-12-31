@@ -195,7 +195,7 @@ jobs:
           if-no-files-found: ignore
 
   swayfx-package:
-    # Run the hook that builds the mandatory swayfx package exactly as the ISO
+    # Run the hook that builds the mandatory swayfx-enhanced package exactly as the ISO
     # build does, next to Debian's sway, then click the window buttons in the
     # result and log in with each compositor.
     runs-on: ubuntu-latest
@@ -206,7 +206,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and install swayfx next to sway
+      - name: Build and install swayfx-enhanced next to sway
         run: |
           set -eu
           apt-get update
@@ -215,14 +215,14 @@ jobs:
           cp -r config/includes.chroot/usr/share/luxenos/swayfx /usr/share/luxenos/
           config/hooks/live/0200-build-swayfx.hook.chroot
 
-      - name: Both compositors are installed and swayfx cannot be removed
+      - name: Both compositors are installed and cannot be removed
         run: |
           set -eu
           apt-get check
-          for p in swayfx sway; do
+          for p in swayfx-enhanced sway; do
             if apt-get remove -y "$p"; then echo "$p could be removed"; exit 1; fi
           done
-          swayfx --version | grep -i swayfx
+          swayfx --version | grep -i 'swayfx.*enhanced'
           sway --version | grep -vi swayfx
 
       - name: Window buttons, dock and compositor switch

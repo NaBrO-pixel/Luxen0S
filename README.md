@@ -53,12 +53,14 @@ screen and GTK accents. `luxenos-session-init` starts the polkit agent,
 notifications and the network tray once per login.
 
 ### Liquid glass
-One coherent translucent look - floating rounded Waybar pills, a glass
-launcher, glass notifications, generously rounded corners, a bright rim and a
-soft reflection on every panel - tuned from one file: `/etc/luxenos/glass.conf`.
+One coherent look made of glass: the bar, dock, launcher, Quick Settings,
+notifications, title bars and the terminal are panes whose curved rim bends the
+picture behind them, splits its colours slightly and catches the light. All of
+it is tuned from one file: `/etc/luxenos/glass.conf`.
 
-| | Stock Sway | SwayFX (default) |
+| | Stock Sway | SwayFX Enhanced (default) |
 | --- | --- | --- |
+| Liquid Glass: refraction, colour fringes, highlights | no (tinted panels with a painted sheen) | yes |
 | Translucent panels, borders, accent, sheen | yes | yes |
 | Rounded panels (Waybar/wofi/dunst/GTK) | yes (CSS) | yes |
 | Blur behind panels | no (opacity is raised to stay readable) | yes |
@@ -68,16 +70,19 @@ soft reflection on every panel - tuned from one file: `/etc/luxenos/glass.conf`.
 | Minimize / maximize / close buttons in title bars | no (keyboard shortcuts) | yes |
 
 **Switching the compositor.** Settings > Compositor (or
-`luxenos-compositor set swayfx|sway`) chooses between SwayFX and Debian's stock
-Sway, per user. Both read the same `~/.config/sway/config`. A compositor cannot
+`luxenos-compositor set swayfx|sway`) chooses between SwayFX Enhanced and Debian's
+stock Sway, per user. Both read the same `~/.config/sway/config`. A compositor cannot
 be swapped under open windows, so the choice applies from the next login;
 Settings offers to log out. The login screen and the installer always use SwayFX.
 
-The ISO build compiles SwayFX 0.5.3 with its matching SceneFX 0.4.1 and wlroots
-0.19.0 in `config/hooks/live/0200-build-swayfx.hook.chroot`. The hook verifies
-the resulting compositor and fails the image build if SwayFX was not installed.
-It is installed as the `swayfx` package (`/usr/bin/swayfx`) next to Debian's
-`sway` and is protected against removal. At runtime,
+The ISO build compiles
+[SwayFX Enhanced](https://github.com/CreitinGameplays/swayfx-enhanced) 0.5.3 with
+its matching SceneFX Enhanced 0.4.1 and wlroots 0.19.0 in
+`config/hooks/live/0200-build-swayfx.hook.chroot`, all pinned, the two forks by
+commit. The hook verifies the resulting compositor and fails the image build if
+it was not installed or lacks Liquid Glass. It is installed as the
+`swayfx-enhanced` package (`/usr/bin/swayfx`) next to Debian's `sway` and is
+protected against removal. At runtime,
 `luxenos-glass` asks the *running* compositor whether it accepts SwayFX-only
 commands, and applies every setting independently, so one unsupported effect
 never stops the rest. Text is never left unreadable:
@@ -86,14 +91,35 @@ panel opacity is raised until text keeps the configured contrast
 
 **Presets** (`GLASS_PRESET`, or `luxenos-glass preset ...`; Super+C menu):
 
-| Preset | Blur | Shadows | Panel opacity | Animation | Extras |
-| --- | --- | --- | --- | --- | --- |
-| `performance` | off | off | 88% | none | radius 14, gaps 4 - for old GPUs (e.g. Dell Latitude E6440) |
-| `balanced` (default) | radius 5, 2 passes | soft | 62% | 160 ms | radius 20, gaps 8 |
-| `rich` | radius 8, 3 passes | deep | 50% | 220 ms | radius 26, gaps 10, punchier blur colour, inactive windows dimmed |
-| `flat` (command only) | off | off | 100% | none | no glass at all |
+| Preset | Liquid Glass | Blur | Shadows | Panel opacity | Animation | Extras |
+| --- | --- | --- | --- | --- | --- | --- |
+| `performance` | off | off | off | 88% | none | radius 14, gaps 4 - for old GPUs (e.g. Dell Latitude E6440) |
+| `balanced` (default) | 28 px rim | light | soft | 62% | 160 ms | radius 20, gaps 8 |
+| `rich` | 40 px rim, thicker glass | light | deep | 50% | 220 ms | radius 26, gaps 10, inactive windows dimmed |
+| `flat` (command only) | off | off | off | 100% | none | no glass at all |
 
-**Graphical accessibility settings.** Open **Super+C → Settings: Accessibility** or launch **Accessibility Settings** from the app launcher. The 0–100 Liquid Glass slider adjusts opacity, blur strength, border visibility, shadows, corner radius, saturation, spacing and animation. Lower values are simpler and lighter on the GPU; 0 disables glass, while 100 applies the strongest available treatment. The same screen has a **Reduce motion** toggle and a reset option. Changes are saved per user and applied immediately; the system defaults in `/etc/luxenos/glass.conf` remain unchanged. Real compositor blur and rounded window corners require SwayFX (Settings > Compositor).
+Opacity is what is asked for; the readability rule above may raise it.
+
+**The lens.** Personalization > Liquid Glass > The lens, or these keys in
+`glass.conf`, control every Liquid Glass feature of the compositor:
+
+| Key | SwayFX Enhanced command | What it does |
+| --- | --- | --- |
+| `GLASS_LIQUID` | `liquid_glass`, `layer_effects ... liquid_glass` | refraction on or off |
+| `GLASS_LIQUID_WINDOWS` | `liquid_glass` | also title bars and translucent windows (the terminal) |
+| `GLASS_LIQUID_SURFACE` | `liquid_glass_surface` | curve of the rim: `convex_squircle`, `convex_circle`, `concave`, `lip` |
+| `GLASS_LIQUID_BEZEL` | `liquid_glass_bezel_width` | width of the rim |
+| `GLASS_LIQUID_THICKNESS` | `liquid_glass_thickness` | thicker glass bends more |
+| `GLASS_LIQUID_REFRACTION` | `liquid_glass_refraction_index` | 100 air, 150 glass, 240 diamond |
+| `GLASS_LIQUID_CHROMATIC` | `liquid_glass_chromatic_aberration` | colour fringes |
+| `GLASS_LIQUID_SPECULAR`, `_OPACITY`, `_ANGLE` | `liquid_glass_specular...` | light on the rim: on/off, strength, direction |
+| `GLASS_LIQUID_BRIGHTNESS`, `_SATURATION` | `liquid_glass_brightness_boost`, `..._saturation_boost` | the picture seen through the glass |
+| `GLASS_LIQUID_NOISE` | `liquid_glass_noise_intensity` | fine grain |
+
+Programs that paint an opaque window (most of them) get a glass title bar; their
+content stays opaque.
+
+**Graphical accessibility settings.** Open **Super+C → Settings: Accessibility** or launch **Accessibility Settings** from the app launcher. The 0–100 Liquid Glass slider adjusts refraction, highlights, opacity, blur strength, border visibility, shadows, corner radius, saturation, spacing and animation. Lower values are simpler and lighter on the GPU; 0 disables glass, while 100 applies the strongest available treatment. The same screen has a **Reduce motion** toggle and a reset option. Changes are saved per user and applied immediately; the system defaults in `/etc/luxenos/glass.conf` remain unchanged. Liquid Glass, blur and rounded window corners require SwayFX Enhanced (Settings > Compositor).
 
 **Reduced motion.** `GLASS_REDUCE_MOTION=yes` sets all transitions to zero
 (bar, launcher, GTK `enable-animations`). Hover and focus colours still change
@@ -128,7 +154,7 @@ Native LuxenOS apps (Python 3 + GTK 4, code in
 generated by `luxenos-glass` from `glass.conf` and Settings > Accessibility
 (`~/.config/luxenos/glass/shell.css`), and honour Reduce motion. The panels
 (launcher, dock, Quick Settings, overview) are wlr-layer-shell surfaces that
-SwayFX blurs; there is no X11 dependency.
+SwayFX Enhanced turns into glass; there is no X11 dependency.
 
 | App | Open with | What it does |
 | --- | --- | --- |
@@ -489,21 +515,24 @@ luxenos-compositor running  # swayfx or sway: what draws this session
 luxenos-compositor get      # what the next login starts
 luxenos-glass status        # look at "compositor" and "compositor fx"
 luxenos-glass apply --debug # shows every effect the compositor accepted/refused
-swaymsg 'blur_radius 5'     # SwayFX: success. Stock Sway: "Unknown/invalid command"
+swaymsg 'liquid_glass enable' # SwayFX Enhanced: success. Stock Sway: "Unknown/invalid command"
 ```
 
-**SwayFX 0.5.3** is a mandatory package, `swayfx`, that the ISO build makes with
-SceneFX 0.4.1 and wlroots 0.19.0 in `config/hooks/live/0200-build-swayfx.hook.chroot`.
+**SwayFX Enhanced 0.5.3** is a mandatory package, `swayfx-enhanced`, that the ISO
+build makes with SceneFX Enhanced 0.4.1 and wlroots 0.19.0 in
+`config/hooks/live/0200-build-swayfx.hook.chroot`. It replaces a plain `swayfx`
+package. Two LuxenOS patches in `/usr/share/luxenos/swayfx/` add the window
+buttons and fix the lens on long thin panels and stale pixels at its rim.
 It installs `/usr/bin/swayfx` and private libraries next to Debian's `sway`, which
 provides stock Sway, `swaymsg`, `swaynag` and `/etc/sway`. The package depends on
 `sway` and is marked `Protected`: apt and the Software Center refuse to remove
 either. The hook verifies both binaries and
 fails the ISO build if the SwayFX build is unsuccessful. SwayFX is in no archive,
-so it is updated with a new LuxenOS image, not by `apt upgrade`. Blur is the most
-expensive effect on old GPUs: use
+so it is updated with a new LuxenOS image, not by `apt upgrade`. Refraction and
+blur are the most expensive effects on old GPUs: use
 `luxenos-glass preset performance`, or `GLASS_EFFECTS=off`.
 
-Layer effects (bar/launcher/notification blur) are matched by layer-shell
+Layer effects (glass and blur of bar/launcher/notifications) are matched by layer-shell
 *namespace*, which Sway/SwayFX IPC cannot list. LuxenOS uses the values
 observed from the shipped programs (`waybar`, `wofi`, `notifications`), only
 for programs that are installed; override with `GLASS_NS_BAR`,
@@ -513,7 +542,7 @@ for programs that are installed; override with `GLASS_NS_BAR`,
 
 | Component | Package(s) | Needed for | Kind |
 | --- | --- | --- | --- |
-| Compositors, lock, idle | `swayfx` (built by hook 0200) `sway` `swaylock` `swayidle` | the desktop, window buttons, blur, shadows | mandatory (graphical session) |
+| Compositors, lock, idle | `swayfx-enhanced` (built by hook 0200) `sway` `swaylock` `swayidle` | the desktop, window buttons, Liquid Glass | mandatory (graphical session) |
 | Bar | `waybar` + `fonts-font-awesome` `fonts-inter` `fonts-noto` | glass bar | mandatory (graphical session) |
 | Launcher | `wofi` | Super+D, Controls menu | mandatory (graphical session) |
 | Notifications | `dunst` `libnotify-bin` | glass notifications | mandatory (graphical session) |
@@ -545,7 +574,7 @@ executed), per user under `~/.config/luxenos/` unless noted:
 
 | File | What | Written by |
 | --- | --- | --- |
-| `/etc/luxenos/glass.conf`, `glass.conf` | look; new keys `GLASS_ICON_THEME`, `GLASS_CURSOR_THEME`, `GLASS_CURSOR_SIZE`, `GLASS_BAR_POSITION` | Personalization, `luxenos-glass` |
+| `/etc/luxenos/glass.conf`, `glass.conf` | look; new keys `GLASS_ICON_THEME`, `GLASS_CURSOR_THEME`, `GLASS_CURSOR_SIZE`, `GLASS_BAR_POSITION`, `GLASS_LIQUID*` | Personalization, `luxenos-glass` |
 | `wallpaper.conf` | `WALLPAPER`, `WALLPAPER_MODE`, `WALLPAPER_OUTPUT_<NAME>`, `WALLPAPER_WS_<N>`, `SLIDESHOW*` | Personalization, `luxenos-wallpaper`, theme packs |
 | `search.conf` | `SEARCH_HISTORY`, `SEARCH_HISTORY_SIZE`, `SEARCH_WEB`, `SEARCH_WEB_DEFAULT`, `SEARCH_WEB_ENGINE_<ID>`, `SEARCH_PLUGINS` | by hand |
 | `widgets.conf` | `WIDGETS`, `WIDGET_<ID>_POS`, `WEATHER_LAT/LON/PLACE/UNITS/MINUTES/URL` | Desktop widgets settings |
@@ -670,7 +699,7 @@ Wayland dependencies are installed. If Sway exits immediately, try running
 **No blur / rounded windows.**
 Check `luxenos-glass status` for `compositor fx yes` and run
 `luxenos-glass apply --debug`. The ISO build should fail if SwayFX did not
-compile; if this appears after installation, check that `dpkg -s swayfx` says
+compile; if this appears after installation, check that `dpkg -s swayfx-enhanced` says
 "installed" and `luxenos-compositor running` says `swayfx` (if it says `sway`,
 choose SwayFX in Settings > Compositor and log in again).
 

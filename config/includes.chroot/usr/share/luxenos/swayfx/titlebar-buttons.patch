@@ -1,4 +1,4 @@
-LuxenOS: window buttons for SwayFX 0.5.3 (issue #30)
+LuxenOS: window buttons for SwayFX Enhanced 0.5.3 (issue #30)
 
 Sway has no close/minimize/maximize buttons. This draws them at the right end
 of every window's title bar and makes the buttons applications draw themselves
@@ -11,14 +11,26 @@ of every window's title bar and makes the buttons applications draw themselves
              the button turns into "restore down"
   close      asks the window to close
 
+Maximizing itself is SwayFX Enhanced's own (the `maximize` command).
+
+It also places Liquid Glass above the blur (below it, the blur smeared the
+refraction) with the same outline, gives the translucent title bar of an opaque program its own pane
+of glass, rounds the top of glass windows, and skips surfaces too thin to be a
+panel (the edge strip of a hidden dock). Window animations also run when the
+config does not set animation_duration_ms (login screen, installer).
+
+`blur`, `shadows`, `corner_radius` and `liquid_glass` sent over IPC without
+criteria change every window. Before, they changed only the focused one, so new
+settings did not reach open windows.
+
 Windows with their own header bar get no second title bar when tiled.
 Applied by config/hooks/live/0200-build-swayfx.hook.chroot.
 
 diff --git a/include/sway/tree/container.h b/include/sway/tree/container.h
-index 7b75677..d8a4448 100644
+index 44dcd95..73c027e 100644
 --- a/include/sway/tree/container.h
 +++ b/include/sway/tree/container.h
-@@ -65,6 +65,15 @@ struct sway_container_state {
+@@ -75,6 +75,15 @@ struct sway_container_state {
  	double content_width, content_height;
  };
  
@@ -34,7 +46,7 @@ index 7b75677..d8a4448 100644
  struct sway_container {
  	struct sway_node node;
  	struct sway_view *view;
-@@ -79,6 +88,7 @@ struct sway_container {
+@@ -89,6 +98,7 @@ struct sway_container {
  
  		struct sway_text_node *title_text;
  		struct sway_text_node *marks_text;
@@ -42,22 +54,7 @@ index 7b75677..d8a4448 100644
  	} title_bar;
  
  	struct {
-@@ -122,6 +132,14 @@ struct sway_container {
- 	double saved_x, saved_y;
- 	double saved_width, saved_height;
- 
-+	// Maximized: floating and filling the workspace, title bar still visible.
-+	// Use container_is_maximized() rather than reading the flag.
-+	bool maximized;
-+	bool maximized_from_tiling;
-+	bool maximized_sent; // the state the client and IPC were last told
-+	struct wlr_box maximized_box;
-+	struct wlr_box restore_box;
-+
- 	// Used when the view changes to CSD unexpectedly. This will be a non-B_CSD
- 	// border which we use to restore when the view returns to SSD.
- 	enum sway_container_border saved_border;
-@@ -194,6 +212,29 @@ void container_update_title_bar(struct sway_container *container);
+@@ -249,6 +259,13 @@ void container_update_title_bar(struct sway_container *container);
  
  void container_update_marks(struct sway_container *container);
  
@@ -68,32 +65,16 @@ index 7b75677..d8a4448 100644
 +enum sway_titlebar_button container_titlebar_button_at(
 +		struct sway_container *con, double lx, double ly);
 +
-+/**
-+ * True for a floating view that fills the usable area of its output (gaps
-+ * included) through container_toggle_maximized().
-+ */
-+bool container_is_maximized(struct sway_container *con);
-+
-+/**
-+ * Maximize a view, or restore it to where it was before.
-+ */
-+void container_toggle_maximized(struct sway_container *con);
-+
-+/**
-+ * Tell the client and IPC subscribers about a changed maximized state.
-+ */
-+void container_send_maximized(struct sway_container *con);
-+
  size_t parse_title_format(struct sway_container *container, char *buffer);
  
  size_t container_build_representation(enum sway_container_layout layout,
 diff --git a/include/sway/tree/view.h b/include/sway/tree/view.h
-index df0d579..225ae6d 100644
+index 3507ed0..c667218 100644
 --- a/include/sway/tree/view.h
 +++ b/include/sway/tree/view.h
-@@ -278,6 +278,14 @@ void view_update_csd_from_client(struct sway_view *view, bool enabled);
- 
+@@ -292,6 +292,14 @@ void view_update_csd_from_client(struct sway_view *view, bool enabled);
  void view_set_tiled(struct sway_view *view, bool tiled);
+ void view_set_maximized(struct sway_view *view, bool maximized);
  
 +/**
 + * The border a tiled view gets when `border` is configured. Clients that draw
@@ -106,11 +87,87 @@ index df0d579..225ae6d 100644
  void view_close(struct sway_view *view);
  
  void view_close_popups(struct sway_view *view);
+diff --git a/sway/animation_manager.c b/sway/animation_manager.c
+index f7adeae..86a3cdf 100644
+--- a/sway/animation_manager.c
++++ b/sway/animation_manager.c
+@@ -78,6 +78,9 @@ void start_animations(void (update_callback)(void)) {
+ 	}
+ 	assert(animation_manager.tick);
+ 	animation_manager.update = update_callback;
++	// Not only when animation_duration_ms is set: with the default duration the
++	// timer would never tick, and windows would freeze half way.
++	refresh_animation_manager_timing();
+ 	wl_event_source_timer_update(animation_manager.tick, 1);
+ }
+ 
+diff --git a/sway/commands/blur.c b/sway/commands/blur.c
+index c125744..bbbbb46 100644
+--- a/sway/commands/blur.c
++++ b/sway/commands/blur.c
+@@ -16,7 +16,10 @@ struct cmd_results *cmd_blur(int argc, char **argv) {
+ 		return error;
+ 	}
+ 
+-	struct sway_container *con = config->handler_context.container;
++	// Without criteria this is the default for every window, not only for the
++	// one that happens to be focused.
++	struct sway_container *con = config->handler_context.node_overridden ?
++		config->handler_context.container : NULL;
+ 
+ 	bool result = parse_boolean(argv[0], true);
+ 	if (con == NULL) {
+diff --git a/sway/commands/corner_radius.c b/sway/commands/corner_radius.c
+index 0129954..7abd36d 100644
+--- a/sway/commands/corner_radius.c
++++ b/sway/commands/corner_radius.c
+@@ -34,7 +34,8 @@ struct cmd_results *cmd_corner_radius(int argc, char **argv) {
+ 
+ 	config->corner_radius = value;
+ 
+-	if (!config->handler_context.container) {
++	if (!config->handler_context.container ||
++			!config->handler_context.node_overridden) {
+ 		// Config reload: reset all containers to config value
+ 		root_for_each_container(arrange_corner_radius_iter, NULL);
+ 		arrange_root();
+diff --git a/sway/commands/liquid_glass.c b/sway/commands/liquid_glass.c
+index 05aeaf8..aec6e36 100644
+--- a/sway/commands/liquid_glass.c
++++ b/sway/commands/liquid_glass.c
+@@ -18,7 +18,10 @@ struct cmd_results *cmd_liquid_glass(int argc, char **argv) {
+ 		return error;
+ 	}
+ 
+-	struct sway_container *con = config->handler_context.container;
++	// Without criteria this is the default for every window, not only for the
++	// one that happens to be focused.
++	struct sway_container *con = config->handler_context.node_overridden ?
++		config->handler_context.container : NULL;
+ 	bool result = parse_boolean(argv[0], true);
+ 
+ 	if (con == NULL) {
+diff --git a/sway/commands/shadows.c b/sway/commands/shadows.c
+index a7425b3..3356af8 100644
+--- a/sway/commands/shadows.c
++++ b/sway/commands/shadows.c
+@@ -17,7 +17,10 @@ struct cmd_results *cmd_shadows(int argc, char **argv) {
+ 		return error;
+ 	}
+ 
+-	struct sway_container *con = config->handler_context.container;
++	// Without criteria this is the default for every window, not only for the
++	// one that happens to be focused.
++	struct sway_container *con = config->handler_context.node_overridden ?
++		config->handler_context.container : NULL;
+ 
+ 	bool result = parse_boolean(argv[0], true);
+ 	if (con == NULL) {
 diff --git a/sway/config.c b/sway/config.c
-index c5d755e..92ae8f3 100644
+index 0302f70..736e464 100644
 --- a/sway/config.c
 +++ b/sway/config.c
-@@ -371,7 +371,7 @@ static void config_defaults(struct sway_config *config) {
+@@ -401,7 +401,7 @@ static void config_defaults(struct sway_config *config) {
  	color_to_rgba(config->shadow_inactive_color, 0x0000007F);
  
  	config->titlebar_separator = true;
@@ -119,11 +176,100 @@ index c5d755e..92ae8f3 100644
  
  	if (!(config->layer_criteria = create_list())) {
  		goto cleanup;
+diff --git a/sway/desktop/layer_shell.c b/sway/desktop/layer_shell.c
+index ff39f22..44e670e 100644
+--- a/sway/desktop/layer_shell.c
++++ b/sway/desktop/layer_shell.c
+@@ -129,7 +129,8 @@ static void arrange_surface(struct sway_output *output, const struct wlr_box *fu
+ 		int glass_width = surface->layer_surface->surface->current.width;
+ 		int glass_height = surface->layer_surface->surface->current.height;
+ 
+-		if (glass_width <= 0 || glass_height <= 0) {
++		// Thin surfaces are not panels (the edge strip of a hidden dock).
++		if (glass_width < 16 || glass_height < 16) {
+ 			wlr_scene_node_set_enabled(&surface->liquid_glass_node->node, false);
+ 		} else {
+ 			wlr_scene_liquid_glass_set_size(surface->liquid_glass_node, glass_width, glass_height);
+@@ -431,8 +432,10 @@ static void handle_map(struct wl_listener *listener, void *data) {
+ 
+ 	layer_parse_criteria(surface);
+ 	wlr_scene_node_lower_to_bottom(&surface->shadow_node->node);
+-	wlr_scene_node_lower_to_bottom(&surface->blur_node->node);
++	// The glass bends the blurred backdrop: below it, the blur would smear the
++	// refraction and the highlights.
+ 	wlr_scene_node_lower_to_bottom(&surface->liquid_glass_node->node);
++	wlr_scene_node_lower_to_bottom(&surface->blur_node->node);
+ 
+ 	// focus on new surface
+ 	if (layer_surface->current.keyboard_interactive &&
+diff --git a/sway/desktop/output.c b/sway/desktop/output.c
+index 1f21111..d5d302b 100644
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -316,6 +316,8 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
+ 		int blur_corner_radius = container_has_corner_radius(closest_con) ? corner_radius : 0;
+ 		wlr_scene_blur_set_corner_radii(
+ 			blur,
++			closest_con->liquid_glass->node.enabled ?
++				closest_con->liquid_glass->clipped_region.corners :
+ 			has_titlebar ? corner_radii_bottom(blur_corner_radius) : corner_radii_all(blur_corner_radius)
+ 		);
+ 	}
+diff --git a/sway/desktop/transaction.c b/sway/desktop/transaction.c
+index 3eb0100..3281dbe 100644
+--- a/sway/desktop/transaction.c
++++ b/sway/desktop/transaction.c
+@@ -743,6 +743,12 @@ static void arrange_container(struct sway_container *con,
+ 
+ 		bool glass_enabled = !con->animation_state.close_running &&
+ 			container_has_liquid_glass(con);
++		// Opaque programs hide the glass behind them; their translucent title
++		// bar is still a pane of glass.
++		bool glass_title_only = !glass_enabled && con->liquid_glass_enabled &&
++			!con->animation_state.close_running && !is_tabbed_stacked &&
++			title_bar && con->current.border == B_NORMAL && border_top > 0;
++		glass_enabled |= glass_title_only;
+ 		if (is_tabbed) {
+ 			glass_enabled = false;
+ 		}
+@@ -757,7 +763,7 @@ static void arrange_container(struct sway_container *con,
+ 			glass_x = 0;
+ 			glass_y = 0;
+ 			glass_width = width;
+-			glass_height = content_height + border_top;
++			glass_height = glass_title_only ? border_top : content_height + border_top;
+ 		}
+ 
+ 		if (is_tabbed_stacked) {
+@@ -781,8 +787,9 @@ static void arrange_container(struct sway_container *con,
+ 			struct liquid_glass_data glass_data = config->liquid_glass_data;
+ 			struct clipped_region liquid_glass_clip = {
+ 				.area = { .x = 1, .y = 1, .width = glass_width, .height = glass_height },
+-				.corners = (con->current.border == B_NORMAL || is_tabbed_stacked) ?
+-					corner_radii_bottom(con->corner_radius) : corner_radii_all(con->corner_radius),
++				.corners = glass_title_only ? corner_radii_top(con->corner_radius) :
++					is_tabbed_stacked ? corner_radii_bottom(con->corner_radius) :
++					corner_radii_all(con->corner_radius),
+ 			};
+ 			if (!container_has_corner_radius(con)) {
+ 				liquid_glass_clip.corners = corner_radii_none();
+@@ -790,6 +797,11 @@ static void arrange_container(struct sway_container *con,
+ 			}
+ 			wlr_scene_liquid_glass_set_data(con->liquid_glass, glass_data);
+ 			wlr_scene_liquid_glass_set_clipped_region(con->liquid_glass, liquid_glass_clip);
++
++			// One pane: the blur gets the outline of the glass, title bar
++			// included (its corners are copied in output_configure_scene)
++			wlr_scene_node_set_position(&con->blur->node, glass_x, glass_y);
++			wlr_scene_blur_set_size(con->blur, glass_width, glass_height);
+ 		}
+ 	} else {
+ 		// make sure to disable the title bar if the parent is not managing it
 diff --git a/sway/desktop/xdg_shell.c b/sway/desktop/xdg_shell.c
-index c1f6385..dd7f222 100644
+index d46a2a2..5e1df5e 100644
 --- a/sway/desktop/xdg_shell.c
 +++ b/sway/desktop/xdg_shell.c
-@@ -290,7 +290,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+@@ -300,7 +300,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
  		// XXX: https://github.com/swaywm/sway/issues/2176
  		wlr_xdg_surface_schedule_configure(xdg_surface);
  		wlr_xdg_toplevel_set_wm_capabilities(view->wlr_xdg_toplevel,
@@ -134,7 +280,7 @@ index c1f6385..dd7f222 100644
  		// TODO: wlr_xdg_toplevel_set_bounds()
  		return;
  	}
-@@ -310,7 +312,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+@@ -320,7 +322,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
  		// containers, we resize the container to match. For tiling containers,
  		// we only recenter the surface.
  		memcpy(&view->geometry, new_geo, sizeof(struct wlr_box));
@@ -146,25 +292,29 @@ index c1f6385..dd7f222 100644
  			view_update_size(view);
  			// Only set the toplevel size the current container actually has a size.
  			if (view->container->current.width) {
-@@ -373,6 +378,13 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
- 	struct sway_xdg_shell_view *xdg_shell_view =
+@@ -384,7 +389,7 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
  		wl_container_of(listener, xdg_shell_view, request_maximize);
  	struct wlr_xdg_toplevel *toplevel = xdg_shell_view->view.wlr_xdg_toplevel;
-+	struct sway_container *con = xdg_shell_view->view.container;
-+	if (toplevel->base->surface->mapped && con &&
-+			toplevel->requested.maximized != container_is_maximized(con)) {
-+		container_toggle_maximized(con);
-+		transaction_commit_dirty();
-+	}
+ 	struct sway_container *container = xdg_shell_view->view.container;
+-	if (!container) {
++	if (!container || !toplevel->base->surface->mapped) {
+ 		wlr_xdg_surface_schedule_configure(toplevel->base);
+ 		return;
+ 	}
+@@ -394,6 +399,8 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
+ 	container_set_maximized(container, toplevel->requested.maximized);
+ 	arrange_root();
+ 	transaction_commit_dirty();
 +	// The protocol requires a configure event in any case
- 	wlr_xdg_surface_schedule_configure(toplevel->base);
++	wlr_xdg_surface_schedule_configure(toplevel->base);
  }
  
+ static void handle_request_minimize(struct wl_listener *listener, void *data) {
 diff --git a/sway/desktop/xwayland.c b/sway/desktop/xwayland.c
-index 2dbb67a..e28dd96 100644
+index a0cb5dc..44ec8fa 100644
 --- a/sway/desktop/xwayland.c
 +++ b/sway/desktop/xwayland.c
-@@ -431,7 +431,8 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+@@ -665,7 +665,8 @@ static void handle_commit(struct wl_listener *listener, void *data) {
  		// containers, we resize the container to match. For tiling containers,
  		// we only recenter the surface.
  		memcpy(&view->geometry, &new_geo, sizeof(struct wlr_box));
@@ -175,20 +325,20 @@ index 2dbb67a..e28dd96 100644
  			transaction_commit_dirty_client();
  		}
 diff --git a/sway/input/seatop_default.c b/sway/input/seatop_default.c
-index 6a7dddd..500fc77 100644
+index 708e5e6..5f15416 100644
 --- a/sway/input/seatop_default.c
 +++ b/sway/input/seatop_default.c
-@@ -25,6 +25,9 @@ struct seatop_default_event {
- 	uint32_t pressed_buttons[SWAY_CURSOR_PRESSED_BUTTONS_CAP];
- 	size_t pressed_button_count;
- 	struct gesture_tracker gestures;
+@@ -35,6 +35,9 @@ struct seatop_default_event {
+ 	int pinch_resize_orig_width;
+ 	int pinch_resize_orig_scroll_x;
+ 	int pinch_resize_anchor_x;
 +	// Title bar button being held down, and its container's node id
 +	enum sway_titlebar_button titlebar_button;
 +	size_t titlebar_button_con;
  };
  
- /*-----------------------------------------\
-@@ -328,6 +331,52 @@ static bool trigger_pointer_button_binding(struct sway_seat *seat,
+ static bool container_tree_is_maximized(struct sway_container *con) {
+@@ -406,6 +409,53 @@ static bool trigger_pointer_button_binding(struct sway_seat *seat,
  	return false;
  }
  
@@ -226,7 +376,8 @@ index 6a7dddd..500fc77 100644
 +		}
 +		break;
 +	case TITLEBAR_BUTTON_MAXIMIZE:
-+		container_toggle_maximized(cont);
++		container_set_maximized(cont, !container_is_maximized(cont));
++		arrange_root();
 +		break;
 +	case TITLEBAR_BUTTON_CLOSE:
 +		view_close(cont->view);
@@ -241,7 +392,7 @@ index 6a7dddd..500fc77 100644
  static void handle_button(struct sway_seat *seat, uint32_t time_msec,
  		struct wlr_input_device *device, uint32_t button,
  		enum wl_pointer_button_state state) {
-@@ -368,6 +417,13 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
+@@ -457,6 +507,13 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
  		return;
  	}
  
@@ -255,7 +406,7 @@ index 6a7dddd..500fc77 100644
  	// Handle clicking an empty workspace
  	if (node && node->type == N_WORKSPACE) {
  		if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
-@@ -1148,5 +1204,6 @@ void seatop_begin_default(struct sway_seat *seat) {
+@@ -1550,5 +1607,6 @@ void seatop_begin_default(struct sway_seat *seat) {
  
  	seat->seatop_impl = &seatop_impl;
  	seat->seatop_data = e;
@@ -263,10 +414,10 @@ index 6a7dddd..500fc77 100644
  	seatop_rebase(seat, 0);
  }
 diff --git a/sway/ipc-json.c b/sway/ipc-json.c
-index cd4a497..7707c4e 100644
+index f811ab1..9980985 100644
 --- a/sway/ipc-json.c
 +++ b/sway/ipc-json.c
-@@ -666,6 +666,8 @@ static void ipc_json_describe_view(struct sway_container *c, json_object *object
+@@ -670,6 +670,8 @@ static void ipc_json_describe_view(struct sway_container *c, json_object *object
  
  	bool visible = view_is_visible(c->view);
  	json_object_object_add(object, "visible", json_object_new_boolean(visible));
@@ -275,70 +426,11 @@ index cd4a497..7707c4e 100644
  
  	bool has_titlebar = c->title_bar.tree->node.enabled;
  	struct wlr_box window_box = {
-diff --git a/sway/tree/arrange.c b/sway/tree/arrange.c
-index 3b85376..794c6f3 100644
---- a/sway/tree/arrange.c
-+++ b/sway/tree/arrange.c
-@@ -251,6 +251,7 @@ void arrange_container(struct sway_container *container) {
- 		return;
- 	}
- 	if (container->view) {
-+		container_send_maximized(container);
- 		view_autoconfigure(container->view);
- 		node_set_dirty(&container->node);
- 		return;
-@@ -274,6 +275,13 @@ void arrange_workspace(struct sway_workspace *workspace) {
- 	sway_log(SWAY_DEBUG, "Usable area for ws: %dx%d@%d,%d",
- 			area->width, area->height, area->x, area->y);
- 
-+	// Forget the maximized state of windows moved or resized since; the others
-+	// follow the workspace size below.
-+	for (int i = 0; i < workspace->floating->length; ++i) {
-+		struct sway_container *floater = workspace->floating->items[i];
-+		floater->maximized = container_is_maximized(floater);
-+	}
-+
- 	bool first_arrange = workspace->width == 0 && workspace->height == 0;
- 	struct wlr_box prev_box;
- 	workspace_get_box(workspace, &prev_box);
-@@ -291,6 +299,9 @@ void arrange_workspace(struct sway_workspace *workspace) {
- 	if (!first_arrange && (diff_x != 0 || diff_y != 0)) {
- 		for (int i = 0; i < workspace->floating->length; ++i) {
- 			struct sway_container *floater = workspace->floating->items[i];
-+			if (floater->maximized) {
-+				continue; // placed below
-+			}
- 			struct wlr_box workspace_box;
- 			workspace_get_box(workspace, &workspace_box);
- 			floating_fix_coordinates(floater, &prev_box, &workspace_box);
-@@ -304,6 +315,22 @@ void arrange_workspace(struct sway_workspace *workspace) {
- 	}
- 
- 	workspace_add_gaps(workspace);
-+	for (int i = 0; i < workspace->floating->length; ++i) {
-+		struct sway_container *floater = workspace->floating->items[i];
-+		if (floater->maximized) {
-+			// All of the usable area: no gaps around a maximized window
-+			floater->maximized_box = (struct wlr_box){
-+				.x = output->lx + area->x,
-+				.y = output->ly + area->y,
-+				.width = area->width,
-+				.height = area->height,
-+			};
-+			floater->pending.x = floater->maximized_box.x;
-+			floater->pending.y = floater->maximized_box.y;
-+			floater->pending.width = floater->maximized_box.width;
-+			floater->pending.height = floater->maximized_box.height;
-+		}
-+	}
- 	node_set_dirty(&workspace->node);
- 	sway_log(SWAY_DEBUG, "Arranging workspace '%s' at %f, %f", workspace->name,
- 			workspace->x, workspace->y);
 diff --git a/sway/tree/container.c b/sway/tree/container.c
-index ec71340..b620894 100644
+index 58363f4..ed4c30a 100644
 --- a/sway/tree/container.c
 +++ b/sway/tree/container.c
-@@ -303,6 +303,12 @@ void container_update(struct sway_container *con) {
+@@ -373,6 +373,12 @@ void container_update(struct sway_container *con) {
  		sway_text_node_set_background(con->title_bar.marks_text, colors->background);
  	}
  
@@ -351,7 +443,7 @@ index ec71340..b620894 100644
  	if (con->dim_rect) {
  		float *color = config->dim_inactive_colors.unfocused;
  
-@@ -325,11 +331,81 @@ void container_update_itself_and_parents(struct sway_container *con) {
+@@ -395,11 +401,81 @@ void container_update_itself_and_parents(struct sway_container *con) {
  	}
  }
  
@@ -433,7 +525,7 @@ index ec71340..b620894 100644
  
  	struct wlr_box text_box = { 0, 0, 0, 0 };
  
-@@ -341,13 +417,13 @@ void container_arrange_title_bar(struct sway_container *con) {
+@@ -411,13 +487,13 @@ void container_arrange_title_bar(struct sway_container *con) {
  		if (title_align == ALIGN_RIGHT) {
  			h_padding = config->titlebar_h_padding;
  		} else {
@@ -449,7 +541,7 @@ index ec71340..b620894 100644
  		alloc_width = MAX(alloc_width, 0);
  
  		sway_text_node_set_max_width(node, alloc_width);
-@@ -365,9 +441,9 @@ void container_arrange_title_bar(struct sway_container *con) {
+@@ -435,9 +511,9 @@ void container_arrange_title_bar(struct sway_container *con) {
  
  		int h_padding;
  		if (title_align == ALIGN_RIGHT) {
@@ -461,7 +553,7 @@ index ec71340..b620894 100644
  		} else {
  			h_padding = config->titlebar_h_padding;
  		}
-@@ -375,7 +451,7 @@ void container_arrange_title_bar(struct sway_container *con) {
+@@ -445,7 +521,7 @@ void container_arrange_title_bar(struct sway_container *con) {
  		h_padding = MAX(h_padding, config->titlebar_h_padding);
  
  		int alloc_width = MIN((int) node->width,
@@ -470,7 +562,7 @@ index ec71340..b620894 100644
  		alloc_width = MAX(alloc_width, 0);
  
  		sway_text_node_set_max_width(node, alloc_width);
-@@ -388,6 +464,8 @@ void container_arrange_title_bar(struct sway_container *con) {
+@@ -458,6 +534,8 @@ void container_arrange_title_bar(struct sway_container *con) {
  		text_box.height = MAX(text_box.height, node->height);
  	}
  
@@ -479,7 +571,7 @@ index ec71340..b620894 100644
  	if (width <= 0 || height <= 0) {
  		return;
  	}
-@@ -522,6 +600,14 @@ void container_update_title_bar(struct sway_container *con) {
+@@ -589,6 +667,14 @@ void container_update_title_bar(struct sway_container *con) {
  		con->title_bar.marks_text = NULL;
  	}
  
@@ -494,98 +586,25 @@ index ec71340..b620894 100644
  	container_update_marks(con);
  	container_arrange_title_bar(con);
  }
-@@ -1028,6 +1114,90 @@ void container_set_resizing(struct sway_container *con, bool resizing) {
- 	}
- }
- 
-+bool container_is_maximized(struct sway_container *con) {
-+	if (!con->view || !con->pending.workspace) {
-+		return false;
-+	}
-+	// Moving or resizing the window ends the maximized state. Clients may
-+	// round the size (terminals: to whole cells), so allow some slack there.
-+	const int slack = 48;
-+	return con->maximized && container_is_floating(con) &&
-+		(int)con->pending.x == con->maximized_box.x &&
-+		(int)con->pending.y == con->maximized_box.y &&
-+		abs((int)con->pending.width - con->maximized_box.width) <= slack &&
-+		abs((int)con->pending.height - con->maximized_box.height) <= slack;
-+}
-+
-+void container_send_maximized(struct sway_container *con) {
-+	bool maximized = container_is_maximized(con);
-+	if (!con->view || con->maximized_sent == maximized) {
-+		return;
-+	}
-+	con->maximized_sent = maximized;
-+	if (con->view->type == SWAY_VIEW_XDG_SHELL) {
-+		wlr_xdg_toplevel_set_maximized(con->view->wlr_xdg_toplevel, maximized);
-+	}
-+#if WLR_HAS_XWAYLAND
-+	if (con->view->type == SWAY_VIEW_XWAYLAND) {
-+		wlr_xwayland_surface_set_maximized(con->view->wlr_xwayland_surface,
-+			maximized, maximized);
-+	}
-+#endif
-+	// The LuxenOS dock makes way for a maximized window.
-+	ipc_event_window(con, "move");
-+}
-+
-+static void container_set_box(struct sway_container *con, struct wlr_box *box) {
-+	con->pending.x = box->x;
-+	con->pending.y = box->y;
-+	con->pending.width = box->width;
-+	con->pending.height = box->height;
-+}
-+
-+void container_toggle_maximized(struct sway_container *con) {
-+	struct sway_workspace *ws = con->pending.workspace;
-+	if (!con->view || !ws || con->pending.fullscreen_mode != FULLSCREEN_NONE ||
-+			(container_is_floating_or_child(con) && !container_is_floating(con))) {
-+		return;
-+	}
-+
-+	bool restore = container_is_maximized(con);
-+	con->maximized = false;
-+
-+	if (!restore) {
-+		con->maximized_from_tiling = !container_is_floating(con);
-+		if (con->maximized_from_tiling) {
-+			container_set_floating(con, true);
-+		} else {
-+			container_get_box(con, &con->restore_box);
-+		}
-+		// arrange_workspace() below gives it its size
-+		con->maximized = true;
-+		container_get_box(con, &con->maximized_box);
-+	} else if (con->maximized_from_tiling && ws->tiling->length == 0) {
-+		// Tiled again, the only window would still fill the workspace: make it
-+		// a smaller, movable window.
-+		struct wlr_box ws_box;
-+		workspace_get_box(ws, &ws_box);
-+		struct wlr_box box = {
-+			.width = ws_box.width * 7 / 10,
-+			.height = ws_box.height * 7 / 10,
-+		};
-+		box.x = ws_box.x + (ws_box.width - box.width) / 2;
-+		box.y = ws_box.y + (ws_box.height - box.height) / 2;
-+		container_set_box(con, &box);
-+	} else if (con->maximized_from_tiling) {
-+		container_set_floating(con, false);
-+	} else {
-+		container_set_box(con, &con->restore_box);
-+	}
-+
-+	struct sway_seat *seat = input_manager_current_seat();
-+	seat_set_focus_container(seat, con);
-+	container_raise_floating(con);
-+	arrange_workspace(ws);
-+}
-+
- void container_set_floating(struct sway_container *container, bool enable) {
- 	if (container_is_floating(container) == enable) {
- 		return;
-@@ -1088,7 +1258,8 @@ void container_set_floating(struct sway_container *container, bool enable) {
+@@ -1243,6 +1329,17 @@ void container_set_maximized(struct sway_container *con, bool enable) {
+ 		} else if (workspace && workspace->layout == L_SCROLL_H) {
+ 			restore_maximized_tiled_scrollable(con, workspace, tiling_index,
+ 				width_fraction, height_fraction);
++		} else if (con->view && con->pending.workspace &&
++				con->pending.workspace->tiling->length == 0) {
++			// Tiled again, the only window would still fill the workspace:
++			// make it a smaller, movable window.
++			struct wlr_box box;
++			workspace_get_box(con->pending.workspace, &box);
++			con->pending.width = box.width * 7 / 10;
++			con->pending.height = box.height * 7 / 10;
++			con->pending.x = box.x + (box.width - (int)con->pending.width) / 2;
++			con->pending.y = box.y + (box.height - (int)con->pending.height) / 2;
++			arrange_container(con);
+ 		} else {
+ 			container_set_floating(con, false);
+ 		}
+@@ -1417,7 +1514,8 @@ void container_set_floating(struct sway_container *container, bool enable) {
  		if (container->view) {
  			view_set_tiled(container->view, true);
  			if (container->view->using_csd) {
@@ -595,15 +614,17 @@ index ec71340..b620894 100644
  				if (container->view->xdg_decoration) {
  					struct sway_xdg_decoration *deco = container->view->xdg_decoration;
  					wlr_xdg_toplevel_decoration_v1_set_mode(deco->wlr_xdg_decoration,
-@@ -1155,6 +1326,7 @@ void container_floating_translate(struct sway_container *con,
+@@ -1487,6 +1585,9 @@ void container_floating_translate(struct sway_container *con,
  	con->pending.y += y_amount;
  	con->pending.content_x += x_amount;
  	con->pending.content_y += y_amount;
-+	container_send_maximized(con); // dragged away: no longer maximized
++	if (x_amount != 0 || y_amount != 0) {
++		container_clear_maximized(con); // dragged away
++	}
  
  	if (con->pending.children) {
  		for (int i = 0; i < con->pending.children->length; ++i) {
-@@ -1990,6 +2162,6 @@ bool container_has_corner_radius(struct sway_container *con) {
+@@ -2389,7 +2490,7 @@ bool container_has_corner_radius(struct sway_container *con) {
  	}
  	return (container_is_floating_or_child(con) ||
  			!(config->smart_corner_radius && con->current.workspace->current_gaps.top == 0)) &&
@@ -611,11 +632,12 @@ index ec71340..b620894 100644
 +			con->corner_radius && !container_is_maximized(con);
  }
  
+ bool container_has_liquid_glass(struct sway_container *con) {
 diff --git a/sway/tree/view.c b/sway/tree/view.c
-index 75b2bf1..7ae4e80 100644
+index 3092e55..1cf6dea 100644
 --- a/sway/tree/view.c
 +++ b/sway/tree/view.c
-@@ -465,17 +465,27 @@ void view_set_csd_from_server(struct sway_view *view, bool enabled) {
+@@ -510,17 +510,27 @@ void view_set_csd_from_server(struct sway_view *view, bool enabled) {
  void view_update_csd_from_client(struct sway_view *view, bool enabled) {
  	sway_log(SWAY_DEBUG, "View %p updated CSD to %i", view, enabled);
  	struct sway_container *con = view->container;
@@ -645,12 +667,24 @@ index 75b2bf1..7ae4e80 100644
  void view_set_tiled(struct sway_view *view, bool tiled) {
  	if (view->impl->set_tiled) {
  		view->impl->set_tiled(view, tiled);
-@@ -879,7 +889,7 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
- 		view->container->pending.border_thickness = config->floating_border_thickness;
- 		container_set_floating(view->container, true);
- 	} else {
--		view->container->pending.border = config->border;
-+		view->container->pending.border = view_tiled_border(view, config->border);
+@@ -535,6 +545,10 @@ void view_set_maximized(struct sway_view *view, bool maximized) {
+ 		wlr_foreign_toplevel_handle_v1_set_maximized(
+ 				view->foreign_toplevel, maximized);
+ 	}
++	// The LuxenOS dock makes way for a maximized window.
++	if (view->container) {
++		ipc_event_window(view->container, "move");
++	}
+ }
+ 
+ void view_close(struct sway_view *view) {
+@@ -1105,7 +1119,8 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
+ 			// tiling windows don't show up with a title bar.
+ 			view->container->pending.border = B_PIXEL;
+ 		} else {
+-			view->container->pending.border = config->border;
++			view->container->pending.border =
++				view_tiled_border(view, config->border);
+ 		}
  		view->container->pending.border_thickness = config->border_thickness;
  		view_set_tiled(view, true);
- 	}

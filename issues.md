@@ -131,6 +131,14 @@ latest review pass.
 31. **A busy SwayFX was taken for stock Sway** - `luxenos-glass` treated an IPC
     timeout during login as "no effects". It now looks at the process that owns
     the IPC socket. The dock likewise keeps its state and asks again.
+32. **"Liquid glass" was only blur and a painted sheen** - SwayFX cannot refract.
+    The mandatory package is now `swayfx-enhanced`, and `luxenos-glass` drives
+    all of its Liquid Glass commands (`GLASS_LIQUID*`).
+33. **SwayFX Enhanced as published needed fixes** - its lens bent light along
+    rays from the panel's centre, so bars and title bars had almost none;
+    refracted rims kept showing old content; blur was drawn over the refraction;
+    windows froze half way through their opening animation unless the config set
+    `animation_duration_ms`. Fixed in our two patches.
 
 ## Already resolved earlier (original findings)
 

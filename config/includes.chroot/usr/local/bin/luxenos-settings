@@ -90,7 +90,7 @@ compositor() {
     v=$(Z --list --radiolist --title "$TITLE — Compositor" --width 620 --height 300 \
         --text "The program that draws the desktop. Your windows, shortcuts and settings are the same with both." \
         --column "" --column id --column Compositor --column Details --hide-column 2 --print-column 2 \
-        "$fx" swayfx "SwayFX (default)" "Liquid Glass: blur, rounded windows, shadows, window buttons" \
+        "$fx" swayfx "SwayFX Enhanced (default)" "Real Liquid Glass, rounded windows, window buttons" \
         "$stock" sway "Sway" "No effects or window buttons; lightest on the GPU") || return 0
     [ -n "$v" ] || return 0
     if ! out=$(luxenos-compositor set "$v" 2>&1); then err "$out"; return 0; fi
@@ -143,7 +143,7 @@ while :; do
         "Personalization" "Theme, Liquid Glass, wallpapers, fonts, icons, panel" \
         "Appearance" "Theme packs, light/dark, accent colour" \
         "Accessibility" "Liquid Glass intensity, reduce motion" \
-        "Compositor" "SwayFX (Liquid Glass effects) or stock Sway" \
+        "Compositor" "SwayFX Enhanced (Liquid Glass) or stock Sway" \
         "Dock" "Position, icon size, auto-hide" \
         "Desktop widgets" "Weather, clock, CPU, music and more" \
         "Notifications" "History, Do Not Disturb, per-app settings, sounds" \

@@ -1,0 +1,369 @@
+LuxenOS: Liquid Glass fixes for SceneFX Enhanced 0.4.1
+
+  lens       the bezel follows the nearest edge instead of rays from the centre
+             of the panel, so long thin panels (bar, dock, title bars) refract
+             along their whole rim and not only next to their middle
+  direction  a convex rim pulls the picture inward, as real glass does; it was
+             mirrored, and showed the sharp surroundings next to the blur.
+             Colour fringes no longer depend on the screen's resolution
+  light      highlights run along the edges that face the light and, weaker, the
+             far ones; before, only a spot in one corner was lit
+  outline    smooth instead of jagged rounded corners
+  repaints   when something changes beside or below a panel, its whole rim is
+             painted again; before, refracted parts kept showing old content
+  speed      the flat middle of a panel skips the lens calculation
+
+Applied by config/hooks/live/0200-build-swayfx.hook.chroot to
+subprojects/scenefx.
+
+diff --git a/render/fx_renderer/shaders/liquid_glass.frag b/render/fx_renderer/shaders/liquid_glass.frag
+index 2962d90..f04f71e 100644
+--- a/render/fx_renderer/shaders/liquid_glass.frag
++++ b/render/fx_renderer/shaders/liquid_glass.frag
+@@ -39,122 +39,23 @@ vec2 safe_normalize(vec2 v) {
+ 	return len > 0.0001 ? v / len : vec2(0.0);
+ }
+ 
+-float get_dist_and_grad(vec2 p, vec2 size, float radius_tl, float radius_tr, float radius_bl, float radius_br, out vec2 grad) {
+-	vec2 center = size * 0.5;
+-	vec2 p_centered = p - center;
+-
+-	// Separate sk factors:
+-	// sk_geo: controls the sharpness of the shape's outline/clipping.
+-	//         Keep it high (32.0) to preserve squared corners.
+-	float sk_geo = 32.0;
+-
+-	// sk_grad: controls the smoothness of the surface normal/gradient.
+-	//          Lowering this (e.g. to 6.0) rounds the internal bevel corners,
+-	//          softening the "X" miter joint artifact.
+-	float sk_grad = 6.0;
+-
+-	// Determine which corner we are in to select the radius
+-	float r;
+-	if (p_centered.x < 0.0) {
+-		if (p_centered.y < 0.0) r = radius_tl;
+-		else r = radius_bl;
+-	} else {
+-		if (p_centered.y < 0.0) r = radius_tr;
+-		else r = radius_br;
++// Distance to the nearest edge of a rounded rectangle whose corner radii are at
++// least min_radius, and the outward normal there. radii: tl, tr, bl, br.
++float get_bezel_dist(vec2 p, vec2 size, vec4 radii, float min_radius, out vec2 grad) {
++	vec2 half_size = size * 0.5;
++	vec2 ray = p - half_size;
++	vec2 side = vec2(ray.x < 0.0 ? -1.0 : 1.0, ray.y < 0.0 ? -1.0 : 1.0);
++	float radius = ray.x < 0.0 ?
++		(ray.y < 0.0 ? radii.x : radii.z) : (ray.y < 0.0 ? radii.y : radii.w);
++	radius = min(max(radius, min_radius), min(half_size.x, half_size.y));
++
++	vec2 q = abs(ray) - (half_size - vec2(radius));
++	if (q.x > 0.0 && q.y > 0.0) {
++		grad = safe_normalize(q) * side;
++		return radius - length(q);
+ 	}
+-
+-	// --- GEOMETRY / DISTANCE (Sharp) ---
+-	vec2 abs_xk_geo = abs(p_centered * sk_geo);
+-	vec2 exp_m2abs_geo = exp(-2.0 * abs_xk_geo);
+-	vec2 sabs_p_geo = (abs_xk_geo + log(1.0 + exp_m2abs_geo)) / sk_geo;
+-	vec2 q_geo = sabs_p_geo - (center - vec2(r));
+-
+-	float m_geo = max(q_geo.x, q_geo.y);
+-	float smax_q_geo = m_geo + log(exp((q_geo.x - m_geo) * sk_geo) + exp((q_geo.y - m_geo) * sk_geo)) / sk_geo;
+-	float d = length(max(q_geo, 0.0)) + min(smax_q_geo - log(2.0) / sk_geo, 0.0) - r;
+-
+-	// --- GRADIENT / NORMAL (Smooth) ---
+-	vec2 abs_xk_grad = abs(p_centered * sk_grad);
+-	vec2 exp_m2abs_grad = exp(-2.0 * abs_xk_grad);
+-	vec2 sabs_p_grad = (abs_xk_grad + log(1.0 + exp_m2abs_grad)) / sk_grad;
+-	vec2 q_grad = sabs_p_grad - (center - vec2(r));
+-
+-	float m_grad = max(q_grad.x, q_grad.y);
+-
+-	// Calculate smooth edge gradient
+-	vec2 g_edge = exp((q_grad - vec2(m_grad)) * sk_grad);
+-	g_edge /= (g_edge.x + g_edge.y);
+-	g_edge = safe_normalize(g_edge); // Normalize to keep magnitude 1.0
+-
+-	vec2 g_corner = safe_normalize(max(q_grad, 0.001));
+-	// smoothstep range needs to scale with sk_grad
+-	float corner_weight = smoothstep(0.0, 2.0 / sk_grad, min(q_grad.x, q_grad.y));
+-	grad = mix(g_edge, g_corner, corner_weight);
+-
+-	// Apply centering derivative and normalize to maintain consistent tilt magnitude.
+-	// Use a softer sk for the derivative to avoid aliasing at the center axis.
+-	float sk_smooth = 4.0;
+-	vec2 abs_xk_smooth = abs(p_centered * sk_smooth);
+-	vec2 exp_m2abs_smooth = exp(-2.0 * abs_xk_smooth);
+-	vec2 dsabs = sign(p_centered) * (1.0 - exp_m2abs_smooth) / (1.0 + exp_m2abs_smooth);
+-	grad = safe_normalize(grad) * dsabs;
+-
+-	// Small constant offset to compensate for the smooth-max bias.
+-	return d;
+-}
+-
+-float get_boundary_dist(vec2 p, vec2 size,
+-		float radius_tl, float radius_tr, float radius_bl, float radius_br,
+-		out vec2 grad) {
+-	vec2 center = size * 0.5;
+-	vec2 ray = p - center;
+-	float center_dist = length(ray);
+-	vec2 half_size = max(size * 0.5, vec2(0.0001));
+-
+-	if (center_dist <= 0.0001) {
+-		grad = vec2(0.0);
+-		return min(half_size.x, half_size.y);
+-	}
+-
+-	grad = ray / center_dist;
+-	vec2 dir = abs(grad);
+-
+-	float radius;
+-	if (ray.x < 0.0) {
+-		radius = ray.y < 0.0 ? radius_tl : radius_bl;
+-	} else {
+-		radius = ray.y < 0.0 ? radius_tr : radius_br;
+-	}
+-	radius = min(radius, min(half_size.x, half_size.y));
+-
+-	float flat_x = max(half_size.x - radius, 0.0);
+-	float flat_y = max(half_size.y - radius, 0.0);
+-	float boundary_dist = 1e9;
+-
+-	if (dir.x > 0.0001) {
+-		float tx = half_size.x / dir.x;
+-		float y_at_tx = dir.y * tx;
+-		if (y_at_tx <= flat_y + 0.0001) {
+-			boundary_dist = min(boundary_dist, tx);
+-		}
+-	}
+-
+-	if (dir.y > 0.0001) {
+-		float ty = half_size.y / dir.y;
+-		float x_at_ty = dir.x * ty;
+-		if (x_at_ty <= flat_x + 0.0001) {
+-			boundary_dist = min(boundary_dist, ty);
+-		}
+-	}
+-
+-	if (boundary_dist < 1e8 || radius <= 0.0001) {
+-		return max(boundary_dist, 0.0001);
+-	}
+-
+-	vec2 corner_center = vec2(flat_x, flat_y);
+-	float proj = dot(dir, corner_center);
+-	float det = max(proj * proj - dot(corner_center, corner_center) + radius * radius, 0.0);
+-	return max(proj + sqrt(det), 0.0001);
++	grad = q.x > q.y ? vec2(side.x, 0.0) : vec2(0.0, side.y);
++	return radius - max(q.x, q.y);
+ }
+ 
+ void get_surface_z_dz(float x, out float z, out float dz) {
+@@ -205,10 +106,10 @@ void main() {
+ 	float radius_br = is_bottom_edge || is_right_edge ? 0.0 : clip_radius_bottom_right;
+ 
+ 	vec2 unused_grad;
+-	float dist = -get_dist_and_grad(local_coord, size,
+-		radius_tl, radius_tr, radius_bl, radius_br, unused_grad);
++	vec4 radii = vec4(radius_tl, radius_tr, radius_bl, radius_br);
++	float dist = get_bezel_dist(local_coord, size, radii, 0.0, unused_grad);
+ 
+-	if (dist < 0.0) {
++	if (dist < -0.5) {
+ 		discard;
+ 	}
+ 
+@@ -218,22 +119,24 @@ void main() {
+ 
+ 	float min_dim = min(size.x, size.y);
+ 	float effective_bezel_width = min(bezel_width, min_dim * 0.5);
+-	// Use the center-to-boundary ray field as the default bevel profile. This
+-	// keeps the shape aligned with the rounded-rect boundary without the
+-	// Voronoi seams that the nearest-edge field introduces.
++	// The bezel follows the nearest edge, so long thin panels (bars, docks,
++	// title bars) are a lens along their whole rim. The corners of the profile
++	// are at least as round as the bezel is wide: the field then has no seam
++	// (medial axis) inside the bezel.
+ 	vec2 radial_grad;
+-	vec2 center_ray = local_coord - size * 0.5;
+-	float center_dist = length(center_ray);
+-	float boundary_dist = get_boundary_dist(local_coord, size,
+-		radius_tl, radius_tr, radius_bl, radius_br, radial_grad);
+-	float radial_bezel_dist = max(boundary_dist - center_dist, 0.0);
++	float radial_bezel_dist = max(get_bezel_dist(local_coord, size, radii,
++		effective_bezel_width, radial_grad), 0.0);
++	// The middle of a panel is flat: nothing to bend, nothing to reflect.
++	bool in_bezel = radial_bezel_dist <= effective_bezel_width;
+ 
+-	if (radial_bezel_dist <= effective_bezel_width) {
++	float rim = 0.0;
++	if (in_bezel) {
+ 		float x = clamp(radial_bezel_dist / max(effective_bezel_width, 0.0001), 0.0, 1.0);
+ 		float z, dz;
+ 		get_surface_z_dz(x, z, dz);
+ 
+ 		surface_z = z;
++		rim = pow(1.0 - x, 5.0);
+ 
+ 		// Normal tilts outwards by the slope dz
+ 		float tilt = dz * thickness * mix(1.0, 0.92, float(surface_type == 2));
+@@ -241,22 +144,31 @@ void main() {
+ 	}
+ 
+ 	// Height for refraction
++	// A convex pane is a slab with a rounded rim: light crosses its full height
++	// everywhere, so the rim squeezes in the picture most at the very edge.
++	if (surface_type == 0 || surface_type == 1) {
++		surface_z = 1.0;
++	}
+ 	float h = surface_z * thickness * effective_bezel_width * 0.5;
+ 
+ 	vec3 I = vec3(0.0, 0.0, -1.0);
+ 
+-	// Refraction with optional chromatic aberration
++	// Refraction with optional chromatic aberration. The rays go on in the
++	// direction they were bent to: a convex rim looks inward, a dish outward.
+ 	vec4 color;
+-	if (chromatic_aberration > 0.0) {
+-		float ca = chromatic_aberration / screen_size.x;
++	if (!in_bezel) {
++		color = texture2D(tex, v_texcoord);
++	} else if (chromatic_aberration > 0.0) {
++		// The same fringes on every screen, whatever its resolution
++		float ca = chromatic_aberration * 0.001;
+ 
+ 		vec3 R_r = refract(I, final_normal, 1.0 / (refraction_index + ca));
+ 		vec3 R_g = refract(I, final_normal, 1.0 / refraction_index);
+ 		vec3 R_b = refract(I, final_normal, 1.0 / (refraction_index - ca));
+ 
+-		float k_r = -h / max(abs(R_r.z), 0.0001);
+-		float k_g = -h / max(abs(R_g.z), 0.0001);
+-		float k_b = -h / max(abs(R_b.z), 0.0001);
++		float k_r = h / max(abs(R_r.z), 0.0001);
++		float k_g = h / max(abs(R_g.z), 0.0001);
++		float k_b = h / max(abs(R_b.z), 0.0001);
+ 
+ 		// Clamp offset to bezel_width to ensure we stay within the captured background margin
+ 		vec2 offset_r = clamp(R_r.xy * k_r, -vec2(bezel_width), vec2(bezel_width));
+@@ -268,7 +180,7 @@ void main() {
+ 		color.b = texture2D(tex, v_texcoord + offset_b / screen_size).b;
+ 	} else {
+ 		vec3 R = refract(I, final_normal, 1.0 / refraction_index);
+-		float k = -h / max(abs(R.z), 0.0001);
++		float k = h / max(abs(R.z), 0.0001);
+ 
+ 		// Clamp offset to bezel_width to ensure we stay within the captured background margin
+ 		vec2 offset = clamp(R.xy * k, -vec2(bezel_width), vec2(bezel_width));
+@@ -285,14 +197,19 @@ void main() {
+ 	color.rgb = adjust_saturation(color.rgb, saturation_boost);
+ 
+ 	// Specular highlights
+-	if (specular_enabled && specular_opacity > 0.0) {
++	if (in_bezel && specular_enabled && specular_opacity > 0.0) {
+ 		float angle_rad = radians(specular_angle);
+ 		// Light source direction: tilted 45 degrees from the Z-axis towards the specified angle
+ 		vec3 light_dir = normalize(vec3(cos(angle_rad), sin(angle_rad), 1.0));
+ 
+ 		float nl = max(dot(final_normal, light_dir), 0.0);
+-		// Sharp highlight for a glassy look
+-		float specular = pow(nl, 32.0);
++		// Faint glint where the curve mirrors the light
++		float specular = 0.2 * pow(nl, 32.0);
++
++		// The polished edge catches the light where it faces it, and lets some
++		// out again on the far side.
++		float facing = dot(radial_grad, vec2(cos(angle_rad), sin(angle_rad)));
++		specular += rim * facing * facing * (facing > 0.0 ? 1.0 : 0.5);
+ 
+ 		color.rgb += specular * specular_opacity;
+ 	}
+@@ -303,5 +220,7 @@ void main() {
+ 		color.rgb += n * noise_intensity;
+ 	}
+ 
+-	gl_FragColor = color;
++	// Smooth the outline: half covered pixels show half of the plain backdrop.
++	vec4 backdrop = vec4(texture2D(tex, v_texcoord).rgb, 1.0);
++	gl_FragColor = mix(backdrop, color, clamp(dist + 0.5, 0.0, 1.0));
+ }
+diff --git a/types/scene/wlr_scene.c b/types/scene/wlr_scene.c
+index 6d4e5d8..d4dee2c 100644
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -2794,6 +2794,68 @@ static void apply_blur_region(struct wlr_scene_node *node,
+ 			node_box.width, node_box.height);
+ }
+ 
++// Refraction moves the picture by up to the bezel width, so the rim of a glass
++// panel shows content from beside and below it. When any of that changes, the
++// whole rim is repainted: otherwise parts of it would keep showing (and refract
++// again) what was there before. The flat middle of a panel does not bend
++// anything and needs no extra damage.
++static void scene_output_damage_glass(struct wlr_scene_output *scene_output,
++		struct render_list_entry *list_data, int list_len,
++		const struct render_data *data) {
++	pixman_region32_t rim;
++	pixman_region32_init(&rim);
++
++	// More than one pass: the rim of one panel can touch the next one
++	bool changed;
++	int passes = 0;
++	do {
++		changed = false;
++		for (int i = 0; i < list_len; i++) {
++			struct render_list_entry *entry = &list_data[i];
++			if (entry->node->type != WLR_SCENE_NODE_LIQUID_GLASS) {
++				continue;
++			}
++			struct wlr_scene_liquid_glass *glass =
++				wlr_scene_liquid_glass_from_node(entry->node);
++			struct wlr_box box = {
++				.x = entry->x - scene_output->x,
++				.y = entry->y - scene_output->y,
++				.width = glass->width,
++				.height = glass->height,
++			};
++			transform_output_box(&box, data);
++
++			int bezel = (int)ceilf(glass->data.bezel_width * data->scale) + 2;
++			pixman_region32_fini(&rim);
++			pixman_region32_init_rect(&rim, box.x - bezel, box.y - bezel,
++				box.width + 2 * bezel, box.height + 2 * bezel);
++			if (box.width > 4 * bezel && box.height > 4 * bezel) {
++				pixman_region32_t middle;
++				pixman_region32_init_rect(&middle, box.x + 2 * bezel, box.y + 2 * bezel,
++					box.width - 4 * bezel, box.height - 4 * bezel);
++				pixman_region32_subtract(&rim, &rim, &middle);
++				pixman_region32_fini(&middle);
++			}
++			pixman_region32_intersect_rect(&rim, &rim, 0, 0,
++				scene_output->output->width, scene_output->output->height);
++
++			pixman_region32_t hit;
++			pixman_region32_init(&hit);
++			pixman_region32_intersect(&hit, &rim, &scene_output->pending_commit_damage);
++			if (!pixman_region32_empty(&hit) && !pixman_region32_equal(&hit, &rim)) {
++				// Not scene_output_damage(): a frame is already being made
++				wlr_damage_ring_add(&scene_output->damage_ring, &rim);
++				pixman_region32_union(&scene_output->pending_commit_damage,
++					&scene_output->pending_commit_damage, &rim);
++				changed = true;
++			}
++			pixman_region32_fini(&hit);
++		}
++	} while (changed && ++passes < 8);
++
++	pixman_region32_fini(&rim);
++}
++
+ static bool scene_output_has_blur(int list_len,
+ 		struct render_list_entry *list_data, struct wlr_scene_output *scene_output,
+ 		pixman_region32_t *blur_region) {
+@@ -2991,6 +3053,7 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
+ 		pixman_region32_fini(&acc_damage);
+ 	}
+ 
++	scene_output_damage_glass(scene_output, list_data, list_len, &render_data);
+ 	wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+ 
+ 	// We only want to try direct scanout if:
