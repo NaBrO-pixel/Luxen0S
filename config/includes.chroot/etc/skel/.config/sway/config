@@ -14,8 +14,8 @@ font pango:Inter 10
 # "normal" = title bar with minimize / maximize / close buttons.
 default_border normal 1
 default_floating_border normal 1
-gaps inner 6
-gaps outer 3
+gaps inner 8
+gaps outer 4
 exec_always luxenos-glass apply
 
 # Output / wallpaper.

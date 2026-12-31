@@ -1,0 +1,67 @@
+#!/bin/sh
+# Log in with SwayFX, then with stock Sway, the way greetd does: choose one with
+# luxenos-compositor, run luxenos-sway-session with the shipped Sway config, and
+# check which compositor came up, that it accepts the config and that the glass
+# theme adapts to it.
+#
+# Needs both compositors (hook 0200 and Debian's sway), dbus and /dev/udmabuf.
+# Usage: tools/compositor-switch-test
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CHROOT=$ROOT/config/includes.chroot
+TIMEOUT=${WINDOW_TEST_TIMEOUT:-15}
+if [ -z "${LUXENOS_SMOKE_INNER:-}" ]; then
+    export LUXENOS_SMOKE_INNER=1
+    exec dbus-run-session -- "$0" "$@"
+fi
+
+tmp=$(mktemp -d)
+pid=""
+# shellcheck disable=SC2329  # called by the trap
+cleanup() { [ -z "$pid" ] || kill "$pid" 2>/dev/null; rm -rf "$tmp"; }
+trap cleanup EXIT
+export HOME="$tmp" XDG_CONFIG_HOME="$tmp/.config" XDG_RUNTIME_DIR="$tmp/run"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+export LUXENOS_GLASS_SYS_CONF="$CHROOT/etc/luxenos/glass.conf"
+export LUXENOS_PYLIB="$CHROOT/usr/lib/luxenos/python"
+export PATH="$CHROOT/usr/local/bin:$PATH"
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_FORCE_SOFTWARE=1
+unset WAYLAND_DISPLAY DISPLAY SWAYSOCK
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok:   $1"; else echo "FAIL: $1: '$2', expected '$3'"; fails=$((fails + 1)); fi; }
+
+check "default choice" "$(luxenos-compositor get)" swayfx
+luxenos-compositor set gnome 2>/dev/null && { echo "FAIL: accepted an unknown compositor"; fails=$((fails + 1)); }
+# The wallpaper is not installed where this runs; everything else is as shipped.
+sed "s|/usr/share/backgrounds|$CHROOT&|" "$CHROOT/etc/skel/.config/sway/config" > "$tmp/sway.conf"
+# No blur: everything is rendered by the CPU here.
+luxenos-glass preset performance >/dev/null 2>&1
+for want in swayfx sway swayfx; do
+    luxenos-compositor set "$want" || exit 1
+    unset SWAYSOCK   # Sway would reuse the path
+    luxenos-sway-session --config "$tmp/sway.conf" > "$tmp/$want.log" 2>&1 &
+    pid=$!
+    i=0
+    while [ -z "${SWAYSOCK:-}" ] && [ $i -lt $((TIMEOUT * 5)) ]; do
+        sleep 0.2; i=$((i + 1))
+        SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name "sway-ipc.*.$pid.sock")
+    done
+    [ -n "${SWAYSOCK:-}" ] || { echo "FAIL: $want did not start"; tail -n 20 "$tmp/$want.log"; exit 1; }
+    export SWAYSOCK
+    i=0
+    until swaymsg -t get_version >/dev/null 2>&1 || [ $i -ge "$TIMEOUT" ]; do sleep 1; i=$((i + 1)); done
+    check "$want: running compositor" "$(luxenos-compositor running)" "$want"
+    check "$want: seen by luxenos-glass" "$(luxenos-glass status | sed -n 's/^compositor  *\(sway[fx]*\)$/\1/p')" "$want"
+    check "$want: refused config lines" "$(grep -c 'Error on line' "$tmp/$want.log")" 0
+    grep 'Error on line' "$tmp/$want.log"
+    # Repeated: a busy compositor drops the request when swaymsg gives up on it.
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ $i -lt "$TIMEOUT" ]; do
+        swaymsg exit >/dev/null 2>&1
+        sleep 1; i=$((i + 1))
+    done
+    kill -0 "$pid" 2>/dev/null && { echo "FAIL: $want does not exit"; exit 1; }
+    pid=""
+done
+[ "$fails" -eq 0 ] || exit 1
+echo "compositor switch: all checks passed"

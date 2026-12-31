@@ -20,7 +20,7 @@ CHROOT=$ROOT/config/includes.chroot
 OUT=${SMOKE_OUT:-$ROOT/gui-smoke}
 mkdir -p "$OUT"
 
-sway --version | grep -qi swayfx || { echo "FAIL: sway is not SwayFX"; exit 1; }
+swayfx --version | grep -qi swayfx || { echo "FAIL: SwayFX is not installed"; exit 1; }
 if [ -z "${LUXENOS_SMOKE_INNER:-}" ]; then
     export LUXENOS_SMOKE_INNER=1
     exec dbus-run-session -- "$0" "$@"
@@ -51,7 +51,7 @@ gaps inner 6
 gaps outer 3
 corner_radius 12
 EOF
-sway -c "$tmp/sway.conf" > "$OUT/swayfx.log" 2>&1 &
+swayfx -c "$tmp/sway.conf" > "$OUT/swayfx.log" 2>&1 &
 pids=$!
 i=0
 while [ $i -lt 50 ]; do

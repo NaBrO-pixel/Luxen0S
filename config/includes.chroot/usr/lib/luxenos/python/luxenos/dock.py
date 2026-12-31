@@ -582,9 +582,13 @@ def main(argv=None):
         def refresh(self):
             self.refresh_source = None
             try:
-                self.tree = swayipc.Connection().get_tree()
+                with swayipc.Connection() as conn:
+                    self.tree = conn.get_tree()
             except swayipc.IPCError:
-                self.tree = None
+                # Busy or going away: keep showing what was there, ask again.
+                self.refresh_source = GLib.timeout_add(1000, self.refresh)
+                if self.tree is not None:
+                    return False
             items = build_items(self.tree, self.settings["DOCK_PINNED"], self.index, self.entries_by_id)
             alive = {w.get("id") for i in items for w, _ in i.windows}
             # Remembered here, not in minimize(): the title bar button and

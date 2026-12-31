@@ -185,6 +185,7 @@ SETTINGS = (
     ("Fonts", "font text size typeface inter", ["luxenos-personalize", "--page", "fonts"]),
     ("Themes and icons", "icon cursor gtk theme install marketplace", ["luxenos-personalize", "--page", "themes"]),
     ("Accessibility", "reduce motion animation contrast", ["luxenos-settings", "accessibility"]),
+    ("Compositor", "sway swayfx compositor effects blur window manager", ["luxenos-settings", "compositor"]),
     ("Dock", "dock panel taskbar pinned autohide", ["luxenos-settings", "dock"]),
     ("Desktop widgets", "widget weather clock calendar cpu", ["luxenos-widgets", "--settings"]),
     ("Notifications", "notification do not disturb dnd sound history", ["luxenos-notifications"]),

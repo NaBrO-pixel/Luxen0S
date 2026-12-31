@@ -2,8 +2,9 @@
 # Sourced by /etc/profile, so it must stay POSIX sh. Installed systems normally
 # use greetd to launch Sway directly; this remains a console-login fallback.
 #
-#   console-login fallback / live "desktop" session -> sway (~/.config/sway/config)
-#   live USB, default                           ->  sway with the installer kiosk
+#   console-login fallback / live "desktop" session -> SwayFX, or the compositor
+#                   chosen in Settings (~/.config/sway/config either way)
+#   live USB, default                           ->  SwayFX with the installer kiosk
 #                                                   config (Calamares only)
 #
 # Opt out: touch ~/.config/luxenos/no-autostart
@@ -26,7 +27,7 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ] \
            *) false ;; \
        esac \
     && [ ! -e "${HOME:-/nonexistent}/.config/luxenos/no-autostart" ] \
-    && command -v sway >/dev/null 2>&1; then
+    && command -v swayfx >/dev/null 2>&1; then
 
     export XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=sway
     # Qt apps (polkit password prompt, pavucontrol-qt) follow the glass
@@ -46,7 +47,7 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ] \
     if grep -qw 'boot=live' /proc/cmdline 2>/dev/null \
         && ! grep -qw 'luxenos.session=desktop' /proc/cmdline 2>/dev/null \
         && [ -r /etc/luxenos-installer/kiosk-sway-config ]; then
-        exec sway -c /etc/luxenos-installer/kiosk-sway-config
+        exec swayfx -c /etc/luxenos-installer/kiosk-sway-config
     fi
-    exec sway
+    exec "$(luxenos-compositor path 2>/dev/null || echo swayfx)"
 fi

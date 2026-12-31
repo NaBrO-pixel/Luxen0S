@@ -1,0 +1,61 @@
+#!/bin/sh
+# luxenos-compositor - which compositor runs the desktop: SwayFX (default; blur,
+# rounded windows, shadows, window buttons) or stock Sway (no effects, lightest
+# on the GPU). Per user, used from the next login on. Both packages are always
+# installed; the login screen and the installer always use SwayFX.
+#
+# Usage: luxenos-compositor get               the chosen one: swayfx or sway
+#        luxenos-compositor set swayfx|sway   choose
+#        luxenos-compositor running           the one running this session
+#        luxenos-compositor path              program the next login starts
+set -u
+
+CONF="${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/luxenos/compositor"
+die() { printf 'luxenos-compositor: %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Anything but a plain "sway" (no file, damaged file) means the default.
+chosen() {
+    c=""
+    if [ -r "$CONF" ]; then read -r c < "$CONF" || :; fi
+    if [ "$c" = sway ]; then echo sway; else echo swayfx; fi
+}
+
+case ${1:-} in
+    get) chosen ;;
+    set)
+        case ${2:-} in
+            swayfx|sway) ;;
+            *) die "usage: luxenos-compositor set swayfx|sway" ;;
+        esac
+        have "$2" || die "$2 is not installed"
+        mkdir -p "${CONF%/*}" || die "cannot create ${CONF%/*}"
+        tmp=$(mktemp "$CONF.XXXXXX") || die "cannot write ${CONF%/*}"
+        if ! { printf '%s\n' "$2" > "$tmp" && mv -f "$tmp" "$CONF"; }; then
+            rm -f "$tmp"
+            die "cannot write $CONF"
+        fi
+        ;;
+    running)
+        # The IPC socket is named sway-ipc.UID.PID.sock by both.
+        pid=${SWAYSOCK:-}; pid=${pid%.sock}; pid=${pid##*.}
+        case $pid in ''|*[!0-9]*) die "no Sway session" ;; esac
+        comm=$(cat "/proc/$pid/comm" 2>/dev/null) || die "no Sway session"
+        case $comm in
+            swayfx|sway) printf '%s\n' "$comm" ;;
+            *) die "unknown compositor: $comm" ;;
+        esac
+        ;;
+    path)
+        # A login must never fail because the chosen one is missing.
+        c=$(chosen)
+        if ! have "$c"; then
+            if [ "$c" = sway ]; then other=swayfx; else other=sway; fi
+            have "$other" || die "neither swayfx nor sway is installed"
+            printf 'luxenos-compositor: %s is not installed; using %s\n' "$c" "$other" >&2
+            c=$other
+        fi
+        command -v "$c"
+        ;;
+    *) die "usage: luxenos-compositor get | set swayfx|sway | running | path" ;;
+esac

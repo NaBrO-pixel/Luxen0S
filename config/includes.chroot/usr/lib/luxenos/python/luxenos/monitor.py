@@ -23,7 +23,7 @@ from . import config, sysinfo, ui
 APP_ID = "org.luxenos.SystemMonitor"
 HISTORY = 60
 INTERVALS = (("1 second", 1000), ("2 seconds", 2000), ("5 seconds", 5000), ("Paused", 0))
-SESSION_CRITICAL = {"sway", "Xwayland", "greetd", "systemd", "dbus-daemon", "dbus-broker",
+SESSION_CRITICAL = {"swayfx", "sway", "Xwayland", "greetd", "systemd", "dbus-daemon", "dbus-broker",
                     "pipewire", "wireplumber", "NetworkManager", "waybar", "polkitd"}
 
 

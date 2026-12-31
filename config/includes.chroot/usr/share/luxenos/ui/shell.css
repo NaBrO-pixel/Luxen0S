@@ -83,6 +83,7 @@ window.lx-layer scrollbar { background: transparent; }
     font-weight: 700;
     color: @glass_fg_dim;
 }
+window.lx-layer .lx-section, window.lx-layer .lx-section label { color: @glass_fg_dim; }
 
 /* Quick settings tiles. */
 window.lx-layer .lx-tile {
@@ -101,7 +102,7 @@ window.lx-layer .lx-tile:checked {
 window.lx-layer .lx-tile:disabled { opacity: 0.45; }
 
 /* Dock. */
-.lx-dock { padding: 6px 8px; }
+.lx-dock { padding: 6px 10px; }
 window.lx-layer .lx-dock-item {
     padding: 4px;
     margin: 0;
@@ -175,7 +176,7 @@ window.lx-layer .lx-window-tile.focused { background-color: @glass_accent_soft; 
 .lx-hero-title { font-size: 2em; font-weight: 800; }
 .lx-keycap {
     padding: 2px 8px;
-    border-radius: 6px;
+    border-radius: 8px;
     border: 1px solid alpha(currentColor, 0.3);
     font-family: monospace;
 }
@@ -186,4 +187,4 @@ window.lx-layer .lx-window-tile.focused { background-color: @glass_accent_soft; 
 .lx-calendar { background: transparent; color: @glass_fg; border: none; }
 
 /* Workspace overview window previews */
-.lx-preview { border-radius: 6px; border: 1px solid @glass_border; }
+.lx-preview { border: 1px solid @glass_border; }
