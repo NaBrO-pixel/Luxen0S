@@ -97,6 +97,7 @@ sh -n /etc/profile.d/luxenos-session.sh || die "shell syntax error in /etc/profi
 for prog in sway waybar wofi dunst swaylock zenity pkexec; do
     command -v "$prog" >/dev/null 2>&1 || die "required program missing from the image: $prog"
 done
+swayfx --version 2>/dev/null | grep -qi swayfx || die "SwayFX is missing (hook 0200)"
 # Network tray: optional at runtime (luxenos-network falls back to nmtui) but
 # it should be there; warn loudly if network-manager-applet did not provide it.
 command -v nm-applet >/dev/null 2>&1 || log "WARNING: nm-applet missing (network-manager-applet); no network tray icon"

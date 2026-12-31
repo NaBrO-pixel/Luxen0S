@@ -52,6 +52,24 @@ removed.
   `exec_always luxenos-display-fit` to it, and the Super+M lines from
   `/etc/skel/.config/sway/config` if wanted.
 
+### Fixed: maximized windows, root password; SwayFX mandatory
+- Maximize (#32): a maximized window fills the screen below the bar, without
+  gaps, and the dock hides (touch the screen edge to bring it out). A single
+  tiled window is no longer treated as maximized already: its button maximizes.
+- `su -` (#33): both installers now set a root password; Calamares uses the
+  user's own by default. On an installed system: `sudo passwd root`.
+- SwayFX is now the mandatory `swayfx` package, protected against removal.
+
+### New: compositor switch, rounder Liquid Glass
+- Settings > Compositor switches between SwayFX (default) and Debian's stock
+  Sway, per user, from the next login on. Stock Sway has no blur, rounded
+  windows, shadows or title bar buttons.
+- Liquid Glass: rounder corners (14 / 20 / 26 px for performance / balanced /
+  rich, was 8 / 12 / 16), capsule-shaped bar items, controls rounded to match
+  their panel, a bright rim and reflection, clearer and more colourful glass.
+- If you picked a preset or an intensity before, your saved values stay; pick it
+  again to get the new look.
+
 ### Debian 14
 - Package lists are release-aware (live-build conditionals);
   `tools/expand-package-lists`; CI resolves trixie and (informationally) forky.

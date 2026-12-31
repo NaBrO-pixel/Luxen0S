@@ -78,11 +78,14 @@ class Connection:
         self.close()
 
     def request(self, msg_type, payload=b""):
-        self.sock.sendall(pack(msg_type, payload))
-        while True:
-            rtype, data = read_message(self.sock)
-            if not rtype & EVENT_BIT:
-                return data
+        try:
+            self.sock.sendall(pack(msg_type, payload))
+            while True:
+                rtype, data = read_message(self.sock)
+                if not rtype & EVENT_BIT:
+                    return data
+        except OSError as e:   # includes a timeout: the compositor is busy
+            raise IPCError("Sway does not answer: %s" % e) from e
 
     def command(self, cmd):
         """Run a Sway command; raises IPCError with Sway's message on failure."""
@@ -167,6 +170,13 @@ def iter_windows(tree):
             yield from walk(child, ws, out)
 
     yield from walk(tree, None, None)
+
+
+def maximized_outputs(tree):
+    """Names of the outputs showing a maximized window (LuxenOS's SwayFX reports
+    "maximized"; a minimized window or one on a hidden workspace is not visible)."""
+    return {out for node, _, out in iter_windows(tree)
+            if node.get("maximized") and node.get("visible")}
 
 
 def workspaces_with_windows(tree):

@@ -9,7 +9,7 @@ from unittest import mock
 
 import helpers
 
-from luxenos import dock
+from luxenos import dock, swayipc
 
 sys.dont_write_bytecode = True
 _path = os.path.join(helpers.CHROOT, "usr", "local", "bin", "luxenos-display-fit")
@@ -40,6 +40,22 @@ class RememberFloating(unittest.TestCase):
         state = {1: True}
         dock.remember_floating(state, None)
         self.assertEqual(state, {1: True})
+
+
+class MaximizedOutputs(unittest.TestCase):
+    def out(self, name, **win):
+        t = tree("1", floating=[1])["nodes"][0]
+        t["name"] = name
+        t["nodes"][0]["floating_nodes"][0].update(win)
+        return t
+
+    def test_only_visible_maximized_windows_count(self):
+        t = {"type": "root", "nodes": [
+            self.out("A", maximized=True, visible=True),
+            self.out("B", maximized=True, visible=False),    # other workspace or minimized
+            self.out("C", maximized=False, visible=True),
+            self.out("D", visible=True)]}
+        self.assertEqual(swayipc.maximized_outputs(t), {"A"})
 
 
 class DisplayFit(unittest.TestCase):

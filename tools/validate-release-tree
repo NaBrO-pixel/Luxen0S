@@ -47,6 +47,7 @@ check_file config/package-lists/security.list.chroot
 check_file config/package-lists/wine.list.chroot
 check_file config/package-lists/essentials.list.chroot
 check_file config/includes.chroot/etc/calamares/modules/welcome.conf
+check_file config/includes.chroot/etc/calamares/modules/users.conf
 
 # Hooks
 check_executable config/hooks/live/0100-install-waydroid.hook.chroot
@@ -370,7 +371,7 @@ HOME="$glass_home" XDG_CONFIG_HOME="$glass_home/.config" LUXENOS_GLASS_SYS_CONF=
 actual=$(HOME="$glass_home" XDG_CONFIG_HOME="$glass_home/.config" LUXENOS_GLASS_SYS_CONF="$system_glass_conf" \
     sh config/includes.chroot/usr/local/bin/luxenos-glass get intensity)
 [ "$actual" = 100 ] || { rm -rf "$glass_home"; fail "system intensity getter returned '$actual' instead of 100"; }
-grep -q 'border-radius: 16px' "$glass_home/.config/luxenos/glass/waybar.css" \
+grep -q 'border-radius: 29px' "$glass_home/.config/luxenos/glass/waybar.css" \
     || { rm -rf "$glass_home"; fail "system intensity did not affect generated corner radius"; }
 
 # Preset selection should replace slider-owned values with its exact preset.
@@ -382,7 +383,7 @@ HOME="$glass_home" XDG_CONFIG_HOME="$glass_home/.config" LUXENOS_GLASS_SYS_CONF=
     || { rm -rf "$glass_home"; fail "balanced preset could not be applied after slider"; }
 grep -qx 'GLASS_INTENSITY=55' "$glass_home/.config/luxenos/glass.conf" \
     || { rm -rf "$glass_home"; fail "balanced preset did not reset slider value"; }
-grep -qx 'GLASS_RADIUS=12' "$glass_home/.config/luxenos/glass.conf" \
+grep -qx 'GLASS_RADIUS=20' "$glass_home/.config/luxenos/glass.conf" \
     || { rm -rf "$glass_home"; fail "balanced preset did not restore its radius"; }
 rm -rf "$glass_home"
 
@@ -470,8 +471,26 @@ done
     || fail "SwayFX title bar button patch is missing"
 grep -q '^ *git .*apply .*/usr/share/luxenos/swayfx/titlebar-buttons.patch' config/hooks/live/0200-build-swayfx.hook.chroot \
     || fail "hook 0200 does not apply the title bar button patch"
-# VM window size (issue #31): desktop, login screen and installer.
+# SwayFX is mandatory and the default; stock Sway is installed next to it as the
+# other choice in Settings > Compositor.
+grep -qx sway config/package-lists/desktop.list.chroot \
+    || fail "stock sway is missing (Settings > Compositor, swaymsg, /etc/sway)"
+for field in 'Package: swayfx' 'Depends: sway,' 'Protected: yes'; do
+    grep -q "^$field" config/hooks/live/0200-build-swayfx.hook.chroot \
+        || fail "the swayfx package lacks '$field'"
+done
+if grep -qE '^(Provides|Conflicts|Replaces): ' config/hooks/live/0200-build-swayfx.hook.chroot; then
+    fail "the swayfx package must be installable next to stock sway"
+fi
+[ ! -e config/includes.chroot/usr/local/bin/sway ] \
+    || fail "/usr/local/bin/sway would hide stock Sway"
+check_executable config/includes.chroot/usr/local/bin/luxenos-compositor
+check_shell_syntax config/includes.chroot/usr/local/bin/luxenos-compositor
+check_executable tools/compositor-switch-test
+grep -q 'luxenos-compositor path' config/includes.chroot/usr/local/bin/luxenos-sway-session \
+    || fail "luxenos-sway-session ignores the compositor chosen in Settings"
 check_executable config/includes.chroot/usr/local/bin/luxenos-display-fit
+check_executable tools/window-button-test
 for sway_conf in etc/skel/.config/sway/config etc/greetd/sway-config etc/luxenos-installer/kiosk-sway-config; do
     grep -q '^exec_always .*luxenos-display-fit' "config/includes.chroot/$sway_conf" \
         || fail "$sway_conf does not start luxenos-display-fit (black bars in resized VMs)"
@@ -480,8 +499,8 @@ done
 # the console-login autostart must not exec Sway there.
 session_sh=config/includes.chroot/etc/profile.d/luxenos-session.sh
 session_tmp=$(mktemp -d)
-printf '#!/bin/sh\necho STARTED\n' > "$session_tmp/sway"
-chmod +x "$session_tmp/sway"
+printf '#!/bin/sh\necho STARTED\n' > "$session_tmp/swayfx"
+chmod +x "$session_tmp/swayfx"
 session_pre='tty() { echo /dev/tty1; }; id() { echo 1000; }; unset WAYLAND_DISPLAY DISPLAY;'
 greeter_out=$(env -i PATH="$session_tmp:/usr/bin:/bin" HOME=/nonexistent GREETD_SOCK=/run/greetd.sock \
     sh -c "$session_pre . $session_sh; echo GREETER" 2>&1 || true)
@@ -512,6 +531,15 @@ grep -q '^d-i preseed/late_command string in-target /usr/libexec/luxenos/luxenos
     || fail "preseed.cfg does not run luxenos-finish-install as its late_command"
 grep -q '^d-i pkgsel/run_tasksel boolean false$' config/includes.installer/preseed.cfg \
     || fail "preseed.cfg must skip tasksel (it would add Debian's GNOME desktop)"
+# Both installers set a root password (issue #33: `su -`) and keep sudo.
+grep -q '^setRootPassword: true$' config/includes.chroot/etc/calamares/modules/users.conf \
+    || fail "Calamares does not set a root password (su - would always fail)"
+grep -q '^sudoersGroup: *sudo$' config/includes.chroot/etc/calamares/modules/users.conf \
+    || fail "Calamares does not give the user sudo"
+grep -q '^d-i passwd/root-login boolean true$' config/includes.installer/preseed.cfg \
+    || fail "preseed.cfg does not ask for a root password (su - would always fail)"
+grep -q '^d-i passwd/user-default-groups string .*\<sudo\>' config/includes.installer/preseed.cfg \
+    || fail "preseed.cfg does not add the first user to sudo"
 
 # Branding
 check_file config/includes.chroot/usr/share/backgrounds/luxenos/wallpaper.png

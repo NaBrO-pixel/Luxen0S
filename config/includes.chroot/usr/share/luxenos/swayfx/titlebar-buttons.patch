@@ -6,7 +6,8 @@ of every window's title bar and makes the buttons applications draw themselves
 
   minimize   moves the window to the scratchpad, which is what the LuxenOS
              dock shows as "minimized" (scratchpad_minimize defaults to on)
-  maximize   the window floats over the whole workspace, title bar included;
+  maximize   the window fills the screen up to the panel, without gaps; the
+             LuxenOS dock hides meanwhile (it watches "maximized" in the IPC tree);
              the button turns into "restore down"
   close      asks the window to close
 
@@ -14,7 +15,7 @@ Windows with their own header bar get no second title bar when tiled.
 Applied by config/hooks/live/0200-build-swayfx.hook.chroot.
 
 diff --git a/include/sway/tree/container.h b/include/sway/tree/container.h
-index 7b75677..19879f4 100644
+index 7b75677..d8a4448 100644
 --- a/include/sway/tree/container.h
 +++ b/include/sway/tree/container.h
 @@ -65,6 +65,15 @@ struct sway_container_state {
@@ -49,7 +50,7 @@ index 7b75677..19879f4 100644
 +	// Use container_is_maximized() rather than reading the flag.
 +	bool maximized;
 +	bool maximized_from_tiling;
-+	bool maximized_sent; // the state the client was last told
++	bool maximized_sent; // the state the client and IPC were last told
 +	struct wlr_box maximized_box;
 +	struct wlr_box restore_box;
 +
@@ -68,8 +69,8 @@ index 7b75677..19879f4 100644
 +		struct sway_container *con, double lx, double ly);
 +
 +/**
-+ * True for a floating view filling its workspace through
-+ * container_toggle_maximized(), and for the only tiled view of a workspace.
++ * True for a floating view that fills the usable area of its output (gaps
++ * included) through container_toggle_maximized().
 + */
 +bool container_is_maximized(struct sway_container *con);
 +
@@ -79,7 +80,7 @@ index 7b75677..19879f4 100644
 +void container_toggle_maximized(struct sway_container *con);
 +
 +/**
-+ * Tell the client about a changed maximized state.
++ * Tell the client and IPC subscribers about a changed maximized state.
 + */
 +void container_send_maximized(struct sway_container *con);
 +
@@ -119,7 +120,7 @@ index c5d755e..92ae8f3 100644
  	if (!(config->layer_criteria = create_list())) {
  		goto cleanup;
 diff --git a/sway/desktop/xdg_shell.c b/sway/desktop/xdg_shell.c
-index c1f6385..aa4b67c 100644
+index c1f6385..dd7f222 100644
 --- a/sway/desktop/xdg_shell.c
 +++ b/sway/desktop/xdg_shell.c
 @@ -290,7 +290,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
@@ -133,7 +134,19 @@ index c1f6385..aa4b67c 100644
  		// TODO: wlr_xdg_toplevel_set_bounds()
  		return;
  	}
-@@ -373,6 +375,13 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
+@@ -310,7 +312,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+ 		// containers, we resize the container to match. For tiling containers,
+ 		// we only recenter the surface.
+ 		memcpy(&view->geometry, new_geo, sizeof(struct wlr_box));
+-		if (container_is_floating(view->container)) {
++		// A maximized window keeps its size: a slow client may still answer an
++		// older one (e.g. from before the dock made way).
++		if (container_is_floating(view->container) &&
++				!container_is_maximized(view->container)) {
+ 			view_update_size(view);
+ 			// Only set the toplevel size the current container actually has a size.
+ 			if (view->container->current.width) {
+@@ -373,6 +378,13 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
  	struct sway_xdg_shell_view *xdg_shell_view =
  		wl_container_of(listener, xdg_shell_view, request_maximize);
  	struct wlr_xdg_toplevel *toplevel = xdg_shell_view->view.wlr_xdg_toplevel;
@@ -147,6 +160,20 @@ index c1f6385..aa4b67c 100644
  	wlr_xdg_surface_schedule_configure(toplevel->base);
  }
  
+diff --git a/sway/desktop/xwayland.c b/sway/desktop/xwayland.c
+index 2dbb67a..e28dd96 100644
+--- a/sway/desktop/xwayland.c
++++ b/sway/desktop/xwayland.c
+@@ -431,7 +431,8 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+ 		// containers, we resize the container to match. For tiling containers,
+ 		// we only recenter the surface.
+ 		memcpy(&view->geometry, &new_geo, sizeof(struct wlr_box));
+-		if (container_is_floating(view->container)) {
++		if (container_is_floating(view->container) &&
++				!container_is_maximized(view->container)) {
+ 			view_update_size(view);
+ 			transaction_commit_dirty_client();
+ 		}
 diff --git a/sway/input/seatop_default.c b/sway/input/seatop_default.c
 index 6a7dddd..500fc77 100644
 --- a/sway/input/seatop_default.c
@@ -235,8 +262,21 @@ index 6a7dddd..500fc77 100644
 +	e->titlebar_button = TITLEBAR_BUTTON_NONE;
  	seatop_rebase(seat, 0);
  }
+diff --git a/sway/ipc-json.c b/sway/ipc-json.c
+index cd4a497..7707c4e 100644
+--- a/sway/ipc-json.c
++++ b/sway/ipc-json.c
+@@ -666,6 +666,8 @@ static void ipc_json_describe_view(struct sway_container *c, json_object *object
+ 
+ 	bool visible = view_is_visible(c->view);
+ 	json_object_object_add(object, "visible", json_object_new_boolean(visible));
++	json_object_object_add(object, "maximized",
++		json_object_new_boolean(container_is_maximized(c)));
+ 
+ 	bool has_titlebar = c->title_bar.tree->node.enabled;
+ 	struct wlr_box window_box = {
 diff --git a/sway/tree/arrange.c b/sway/tree/arrange.c
-index 3b85376..87e634b 100644
+index 3b85376..794c6f3 100644
 --- a/sway/tree/arrange.c
 +++ b/sway/tree/arrange.c
 @@ -251,6 +251,7 @@ void arrange_container(struct sway_container *container) {
@@ -261,14 +301,30 @@ index 3b85376..87e634b 100644
  	bool first_arrange = workspace->width == 0 && workspace->height == 0;
  	struct wlr_box prev_box;
  	workspace_get_box(workspace, &prev_box);
-@@ -304,6 +312,16 @@ void arrange_workspace(struct sway_workspace *workspace) {
+@@ -291,6 +299,9 @@ void arrange_workspace(struct sway_workspace *workspace) {
+ 	if (!first_arrange && (diff_x != 0 || diff_y != 0)) {
+ 		for (int i = 0; i < workspace->floating->length; ++i) {
+ 			struct sway_container *floater = workspace->floating->items[i];
++			if (floater->maximized) {
++				continue; // placed below
++			}
+ 			struct wlr_box workspace_box;
+ 			workspace_get_box(workspace, &workspace_box);
+ 			floating_fix_coordinates(floater, &prev_box, &workspace_box);
+@@ -304,6 +315,22 @@ void arrange_workspace(struct sway_workspace *workspace) {
  	}
  
  	workspace_add_gaps(workspace);
 +	for (int i = 0; i < workspace->floating->length; ++i) {
 +		struct sway_container *floater = workspace->floating->items[i];
 +		if (floater->maximized) {
-+			workspace_get_box(workspace, &floater->maximized_box);
++			// All of the usable area: no gaps around a maximized window
++			floater->maximized_box = (struct wlr_box){
++				.x = output->lx + area->x,
++				.y = output->ly + area->y,
++				.width = area->width,
++				.height = area->height,
++			};
 +			floater->pending.x = floater->maximized_box.x;
 +			floater->pending.y = floater->maximized_box.y;
 +			floater->pending.width = floater->maximized_box.width;
@@ -279,7 +335,7 @@ index 3b85376..87e634b 100644
  	sway_log(SWAY_DEBUG, "Arranging workspace '%s' at %f, %f", workspace->name,
  			workspace->x, workspace->y);
 diff --git a/sway/tree/container.c b/sway/tree/container.c
-index ec71340..f9cdd8c 100644
+index ec71340..b620894 100644
 --- a/sway/tree/container.c
 +++ b/sway/tree/container.c
 @@ -303,6 +303,12 @@ void container_update(struct sway_container *con) {
@@ -438,26 +494,13 @@ index ec71340..f9cdd8c 100644
  	container_update_marks(con);
  	container_arrange_title_bar(con);
  }
-@@ -1028,6 +1114,102 @@ void container_set_resizing(struct sway_container *con, bool resizing) {
+@@ -1028,6 +1114,90 @@ void container_set_resizing(struct sway_container *con, bool resizing) {
  	}
  }
  
-+static bool container_is_only_tiled_view(struct sway_container *con) {
-+	while (con->pending.parent) {
-+		con = con->pending.parent;
-+		if (con->pending.children->length != 1) {
-+			return false;
-+		}
-+	}
-+	return con->pending.workspace && con->pending.workspace->tiling->length == 1;
-+}
-+
 +bool container_is_maximized(struct sway_container *con) {
 +	if (!con->view || !con->pending.workspace) {
 +		return false;
-+	}
-+	if (!container_is_floating_or_child(con)) {
-+		return container_is_only_tiled_view(con);
 +	}
 +	// Moving or resizing the window ends the maximized state. Clients may
 +	// round the size (terminals: to whole cells), so allow some slack there.
@@ -484,6 +527,8 @@ index ec71340..f9cdd8c 100644
 +			maximized, maximized);
 +	}
 +#endif
++	// The LuxenOS dock makes way for a maximized window.
++	ipc_event_window(con, "move");
 +}
 +
 +static void container_set_box(struct sway_container *con, struct wlr_box *box) {
@@ -500,8 +545,6 @@ index ec71340..f9cdd8c 100644
 +		return;
 +	}
 +
-+	struct wlr_box ws_box;
-+	workspace_get_box(ws, &ws_box);
 +	bool restore = container_is_maximized(con);
 +	con->maximized = false;
 +
@@ -512,13 +555,14 @@ index ec71340..f9cdd8c 100644
 +		} else {
 +			container_get_box(con, &con->restore_box);
 +		}
++		// arrange_workspace() below gives it its size
 +		con->maximized = true;
-+		con->maximized_box = ws_box;
-+		container_set_box(con, &ws_box);
-+	} else if (!container_is_floating(con)) {
-+		// The only tiled window fills the workspace: make it a smaller,
-+		// movable window.
-+		container_set_floating(con, true);
++		container_get_box(con, &con->maximized_box);
++	} else if (con->maximized_from_tiling && ws->tiling->length == 0) {
++		// Tiled again, the only window would still fill the workspace: make it
++		// a smaller, movable window.
++		struct wlr_box ws_box;
++		workspace_get_box(ws, &ws_box);
 +		struct wlr_box box = {
 +			.width = ws_box.width * 7 / 10,
 +			.height = ws_box.height * 7 / 10,
@@ -541,7 +585,7 @@ index ec71340..f9cdd8c 100644
  void container_set_floating(struct sway_container *container, bool enable) {
  	if (container_is_floating(container) == enable) {
  		return;
-@@ -1088,7 +1270,8 @@ void container_set_floating(struct sway_container *container, bool enable) {
+@@ -1088,7 +1258,8 @@ void container_set_floating(struct sway_container *container, bool enable) {
  		if (container->view) {
  			view_set_tiled(container->view, true);
  			if (container->view->using_csd) {
@@ -551,6 +595,22 @@ index ec71340..f9cdd8c 100644
  				if (container->view->xdg_decoration) {
  					struct sway_xdg_decoration *deco = container->view->xdg_decoration;
  					wlr_xdg_toplevel_decoration_v1_set_mode(deco->wlr_xdg_decoration,
+@@ -1155,6 +1326,7 @@ void container_floating_translate(struct sway_container *con,
+ 	con->pending.y += y_amount;
+ 	con->pending.content_x += x_amount;
+ 	con->pending.content_y += y_amount;
++	container_send_maximized(con); // dragged away: no longer maximized
+ 
+ 	if (con->pending.children) {
+ 		for (int i = 0; i < con->pending.children->length; ++i) {
+@@ -1990,6 +2162,6 @@ bool container_has_corner_radius(struct sway_container *con) {
+ 	}
+ 	return (container_is_floating_or_child(con) ||
+ 			!(config->smart_corner_radius && con->current.workspace->current_gaps.top == 0)) &&
+-			con->corner_radius;
++			con->corner_radius && !container_is_maximized(con);
+ }
+ 
 diff --git a/sway/tree/view.c b/sway/tree/view.c
 index 75b2bf1..7ae4e80 100644
 --- a/sway/tree/view.c

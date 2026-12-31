@@ -158,17 +158,20 @@ hexcolor() {
 preset_values() {
     case $1 in
         performance)
-            P_BLUR=no P_OPACITY=88 P_BORDER_OPACITY=18 P_SHADOW=0 P_RADIUS=8
+            P_BLUR=no P_OPACITY=88 P_BORDER_OPACITY=20 P_SHADOW=0 P_RADIUS=14
             P_BLUR_RADIUS=0 P_BLUR_PASSES=1 P_SATURATION=100 P_BLUR_NOISE=0
-            P_BLUR_BRIGHTNESS=100 P_BLUR_CONTRAST=100 P_ANIM_MS=0 P_GAPS=4 P_DIM=0 ;;
+            P_BLUR_BRIGHTNESS=100 P_BLUR_CONTRAST=100 P_ANIM_MS=0 P_GAPS=4 P_DIM=0
+            P_HIGHLIGHT=10 ;;
         rich)
-            P_BLUR=yes P_OPACITY=55 P_BORDER_OPACITY=32 P_SHADOW=60 P_RADIUS=16
-            P_BLUR_RADIUS=8 P_BLUR_PASSES=3 P_SATURATION=135 P_BLUR_NOISE=3
-            P_BLUR_BRIGHTNESS=105 P_BLUR_CONTRAST=112 P_ANIM_MS=200 P_GAPS=8 P_DIM=6 ;;
+            P_BLUR=yes P_OPACITY=50 P_BORDER_OPACITY=38 P_SHADOW=65 P_RADIUS=26
+            P_BLUR_RADIUS=8 P_BLUR_PASSES=3 P_SATURATION=160 P_BLUR_NOISE=2
+            P_BLUR_BRIGHTNESS=105 P_BLUR_CONTRAST=110 P_ANIM_MS=220 P_GAPS=10 P_DIM=6
+            P_HIGHLIGHT=22 ;;
         *)
-            P_BLUR=yes P_OPACITY=68 P_BORDER_OPACITY=26 P_SHADOW=35 P_RADIUS=12
-            P_BLUR_RADIUS=5 P_BLUR_PASSES=2 P_SATURATION=115 P_BLUR_NOISE=2
-            P_BLUR_BRIGHTNESS=95 P_BLUR_CONTRAST=95 P_ANIM_MS=120 P_GAPS=6 P_DIM=0 ;;
+            P_BLUR=yes P_OPACITY=62 P_BORDER_OPACITY=30 P_SHADOW=40 P_RADIUS=20
+            P_BLUR_RADIUS=5 P_BLUR_PASSES=2 P_SATURATION=135 P_BLUR_NOISE=2
+            P_BLUR_BRIGHTNESS=98 P_BLUR_CONTRAST=98 P_ANIM_MS=160 P_GAPS=8 P_DIM=0
+            P_HIGHLIGHT=16 ;;
     esac
 }
 
@@ -177,19 +180,19 @@ preset_values() {
 # per-user `intensity` command, so both give the same look.
 intensity_values() {
     _i=$1
-    I_OPACITY=$((90 - _i * 35 / 100))
-    I_BORDER_OPACITY=$((12 + _i * 20 / 100))
-    I_SHADOW=$((_i * 60 / 100))
-    I_RADIUS=$((4 + _i * 12 / 100))
+    I_OPACITY=$((90 - _i * 45 / 100))
+    I_BORDER_OPACITY=$((14 + _i * 28 / 100))
+    I_SHADOW=$((_i * 75 / 100))
+    I_RADIUS=$((9 + _i * 20 / 100))
     if [ "$_i" -le 10 ]; then I_BLUR=no; I_BLUR_RADIUS=0
     else I_BLUR=yes; I_BLUR_RADIUS=$((1 + (_i - 11) * 7 / 89)); fi
     I_BLUR_PASSES=$((1 + _i * 2 / 100))
-    I_SATURATION=$((100 + _i * 35 / 100))
+    I_SATURATION=$((100 + _i * 70 / 100))
     I_BLUR_NOISE=$((_i * 3 / 100))
     I_BLUR_BRIGHTNESS=$((100 + _i * 5 / 100))
     I_BLUR_CONTRAST=$((100 + _i * 12 / 100))
     I_ANIM_MS=$((_i * 2))
-    I_GAPS=$((_i * 8 / 100))
+    I_GAPS=$((2 + _i * 10 / 100))
     I_DIM=$((_i * 6 / 100))
     I_FALLBACK_OPACITY=$((88 - _i * 23 / 100))
     I_BORDER_WIDTH=$((1 + _i / 70))
@@ -197,7 +200,7 @@ intensity_values() {
     I_SHEEN=yes
     I_ENABLE=yes
     if [ "$_i" -eq 0 ]; then
-        I_ENABLE=no I_OPACITY=100 I_BORDER_OPACITY=0 I_SHADOW=0 I_RADIUS=0
+        I_ENABLE=no I_OPACITY=100 I_BORDER_OPACITY=0 I_SHADOW=0 I_RADIUS=0 I_GAPS=0
         I_BORDER_WIDTH=0 I_HIGHLIGHT=0 I_SHEEN=no
         I_PRESET=performance
     elif [ "$_i" -lt 34 ]; then I_PRESET=performance
@@ -298,7 +301,7 @@ resolve_config() {
     num GLASS_CURSOR_SIZE 16 96 24
 
     preset_values "$GLASS_PRESET"
-    P_SHEEN=yes P_HIGHLIGHT=9 P_FALLBACK_OPACITY=82 P_BORDER_WIDTH=1
+    P_SHEEN=yes P_FALLBACK_OPACITY=82 P_BORDER_WIDTH=1
     # Optional system GLASS_INTENSITY scales preset defaults. Explicit
     # GLASS_* values remain authoritative over the calculated values.
     if [ -n "${GLASS_INTENSITY:-}" ]; then
@@ -328,23 +331,23 @@ resolve_config() {
 
     enum GLASS_BLUR yes yes no
     enum GLASS_SHEEN yes yes no
-    num GLASS_OPACITY 0 100 68
-    num GLASS_BORDER_OPACITY 0 100 26
-    num GLASS_SHADOW 0 100 35
-    num GLASS_RADIUS 0 40 12
+    num GLASS_OPACITY 0 100 62
+    num GLASS_BORDER_OPACITY 0 100 30
+    num GLASS_SHADOW 0 100 40
+    num GLASS_RADIUS 0 40 20
     num GLASS_BLUR_RADIUS 0 10 5
     num GLASS_BLUR_PASSES 1 6 2
-    num GLASS_SATURATION 0 200 115
+    num GLASS_SATURATION 0 200 135
     num GLASS_BLUR_NOISE 0 30 2
-    num GLASS_BLUR_BRIGHTNESS 0 200 95
-    num GLASS_BLUR_CONTRAST 0 200 95
-    num GLASS_ANIM_MS 0 2000 120
-    num GLASS_GAPS 0 32 6
+    num GLASS_BLUR_BRIGHTNESS 0 200 98
+    num GLASS_BLUR_CONTRAST 0 200 98
+    num GLASS_ANIM_MS 0 2000 160
+    num GLASS_GAPS 0 32 8
     num GLASS_DIM_INACTIVE 0 50 0
     num GLASS_BORDER_WIDTH 0 6 1
     num GLASS_FONT_SIZE 8 24 13
     num GLASS_FALLBACK_OPACITY 0 100 82
-    num GLASS_HIGHLIGHT_OPACITY 0 30 9
+    num GLASS_HIGHLIGHT_OPACITY 0 30 16
 
     # MIN_CONTRAST may be decimal (e.g. 4.5); keep it as hundredths.
     case $GLASS_MIN_CONTRAST in
@@ -400,22 +403,31 @@ resolve_effective() {
     if [ "$GLASS_ENABLE" = no ]; then OPA_STRONG=100; fi
     SHADOW_A=$(( GLASS_SHADOW * 5 / 10 ))
     if [ "$GLASS_ENABLE" = no ]; then R=0; else R=$GLASS_RADIUS; fi
-    R_IN=$(( R > 4 ? R - 4 : 0 ))
+    # Shapes nested in a panel are concentric with it: smaller by the padding.
+    R_IN=$(( R > 12 ? R - 6 : R / 2 ))
     FONT_PT=$(( (GLASS_FONT_SIZE * 3 + 2) / 4 ))
-    BAR_H=$(( GLASS_FONT_SIZE * 2 + 8 ))
+    BAR_H=$(( GLASS_FONT_SIZE * 2 + 12 ))
 }
 
 # --------------------------------------------- compositor detection (IPC) ---
 
 # Sets COMP (swayfx|sway|none), COMP_HOW, FX_CAPABLE (yes|no).
-# The compositor that is actually running is asked: SwayFX accepts the
-# SwayFX-only command "blur_radius", stock Sway answers "Unknown/invalid
-# command". get_version cannot be used: SwayFX also reports variant "sway".
+# What counts is the compositor that is actually running, i.e. the process
+# behind the IPC socket (luxenos-compositor). If that is not known, it is asked:
+# SwayFX accepts the SwayFX-only command "blur_radius", stock Sway answers
+# "Unknown/invalid command". Asking alone is not enough: a compositor busy with
+# a login may not answer in time, which must not look like stock Sway.
+# get_version cannot be used: SwayFX also reports variant "sway".
 detect_compositor() {
     COMP=none
     COMP_HOW="no Sway IPC available"
     FX_CAPABLE=no
-    if have swaymsg && [ -n "${SWAYSOCK:-}" ] && swaymsg -t get_version >/dev/null 2>&1; then
+    _run=$(luxenos-compositor running 2>/dev/null)
+    if have swaymsg && [ -n "$_run" ]; then
+        COMP=$_run
+        COMP_HOW="process behind the Sway IPC socket"
+        if [ "$COMP" = swayfx ]; then FX_CAPABLE=yes; fi
+    elif have swaymsg && [ -n "${SWAYSOCK:-}" ] && swaymsg -t get_version >/dev/null 2>&1; then
         COMP=sway
         COMP_HOW="running compositor rejected SwayFX-only command 'blur_radius'"
         if swaymsg "blur_radius $GLASS_BLUR_RADIUS" >/dev/null 2>&1; then
@@ -423,10 +435,10 @@ detect_compositor() {
             FX_CAPABLE=yes
             COMP_HOW="running compositor accepted SwayFX-only command 'blur_radius'"
         fi
-    elif have sway && sway --version 2>/dev/null | grep -qi swayfx; then
+    elif [ "$(luxenos-compositor get 2>/dev/null)" = swayfx ] && have swayfx; then
         COMP=swayfx
         FX_CAPABLE=yes
-        COMP_HOW="'sway --version' reports SwayFX (compositor not running or IPC unreachable)"
+        COMP_HOW="chosen in Settings > Compositor (compositor not running or IPC unreachable)"
     fi
     debug "compositor: $COMP ($COMP_HOW)"
 }
@@ -486,6 +498,8 @@ palette_css() {
 @define-color glass_bg_strong $(rgba "$BASE" "$OPA_STRONG");
 @define-color glass_border $(rgba "$BORDER_HEX" "$BOP");
 @define-color glass_hi $(rgba '#ffffff' "$HI_PCT");
+@define-color glass_hi_soft $(rgba '#ffffff' "$(( HI_PCT / 3 ))");
+@define-color glass_rim $(rgba '#ffffff' "$(min2 100 $(( HI_PCT * 2 )))");
 @define-color glass_fg $TEXT;
 @define-color glass_fg_dim $DIM;
 @define-color glass_accent $GLASS_ACCENT;
@@ -503,18 +517,24 @@ transition_css() {
         printf 'transition: none;'
     fi
 }
+# Light on the glass: a soft reflection falling from the top left and a faint
+# glint along the lower edge. The middle, where text sits, stays clear so the
+# highlight never costs contrast.
 sheen_css() {
     if [ "$SHEEN" -eq 1 ]; then
-        printf 'background-image: linear-gradient(to bottom, @glass_hi, rgba(255,255,255,0) 65%%);'
+        printf 'background-image: linear-gradient(165deg, @glass_hi, rgba(255,255,255,0) 45%%, rgba(255,255,255,0) 80%%, @glass_hi_soft);'
     else
         printf 'background-image: none;'
     fi
 }
-# The inset top highlight belongs to the sheen; the drop shadow to
-# GLASS_SHADOW. Either can be off without taking the other with it.
+# The bright rim (top edge lit, lower edge reflecting) belongs to the sheen,
+# the drop shadow to GLASS_SHADOW. Either can be off without taking the other
+# with it.
 shadow_css() {
     _s=""
-    if [ "$SHEEN" -eq 1 ]; then _s="inset 0 1px 0 @glass_hi"; fi
+    if [ "$SHEEN" -eq 1 ]; then
+        _s="inset 0 1px 0 @glass_rim, inset 0 -1px 0 @glass_hi_soft, inset 0 0 10px @glass_hi_soft"
+    fi
     if [ "$SHADOW_A" -gt 0 ]; then
         _s="${_s:+$_s, }0 2px 8px rgba(0,0,0,$(alpha "$SHADOW_A"))"
     fi
@@ -546,10 +566,11 @@ window#waybar {
 #pulseaudio,
 #tray,
 #custom-power-profile,
+#custom-notifications,
 #custom-quick-settings,
 #custom-controls {
     margin: 4px 3px;
-    padding: 0 12px;
+    padding: 0 14px;
     color: @glass_fg;
     background-color: @glass_bg;
     $(sheen_css)
@@ -584,6 +605,7 @@ window#waybar {
 #custom-controls:hover,
 #custom-quick-settings:hover,
 #custom-power-profile:hover,
+#custom-notifications:hover,
 #pulseaudio:hover,
 #network:hover { background-color: @glass_bg_strong; }
 
@@ -629,7 +651,7 @@ window { background: transparent; color: @glass_fg; }
 
 #outer-box {
     margin: 0;
-    padding: 10px;
+    padding: 12px;
     background-color: @glass_bg;
     $(sheen_css)
     border: 1px solid @glass_border;
@@ -638,7 +660,7 @@ window { background: transparent; color: @glass_fg; }
 
 #input {
     margin: 2px 2px 8px 2px;
-    padding: 8px 12px;
+    padding: 9px 14px;
     color: @glass_fg;
     background-color: @glass_bg_strong;
     background-image: none;
@@ -651,12 +673,12 @@ window { background: transparent; color: @glass_fg; }
 #scroll { margin: 0; }
 #inner-box { margin: 0; }
 
-#entry { padding: 6px 10px; border-radius: ${R_IN}px; color: @glass_fg; }
+#entry { padding: 7px 12px; border-radius: ${R_IN}px; color: @glass_fg; }
 #entry:selected {
     background-color: @glass_accent_soft;
     box-shadow: inset 0 0 0 1px @glass_accent;
 }
-#text { margin: 0 6px; color: inherit; }
+#text { margin: 0 8px; color: inherit; }
 #img { margin-right: 6px; }
 CSS
     # Wofi loads CSS from memory, so an @import cannot resolve relative paths;
@@ -678,7 +700,16 @@ write_gtk() {
 @define-color accent_color $GLASS_ACCENT;
 @define-color accent_bg_color $GLASS_ACCENT;
 
-button, entry, spinbutton, combobox, notebook > header > tabs > tab { border-radius: ${R_IN}px; }
+button, entry, spinbutton { border-radius: ${R_IN}px; }
+/* Joined controls: only the outer corners are round. */
+.linked > button, .linked > entry, .linked > combobox > box > button.combo, spinbutton button { border-radius: 0; }
+.linked:not(.vertical) > button:first-child, .linked:not(.vertical) > entry:first-child {
+    border-top-left-radius: ${R_IN}px; border-bottom-left-radius: ${R_IN}px;
+}
+.linked:not(.vertical) > button:last-child, .linked:not(.vertical) > entry:last-child {
+    border-top-right-radius: ${R_IN}px; border-bottom-right-radius: ${R_IN}px;
+}
+notebook > header > tabs > tab { border-radius: $(( R_IN / 2 ))px; }
 menu, .popup, popover.background, popover.background > contents { border-radius: ${R_IN}px; }
 tooltip.background { border-radius: ${R_IN}px; }
 headerbar, .titlebar {
@@ -772,10 +803,13 @@ window.lx-layer { font-size: $(( GLASS_FONT_SIZE + 1 ))px; }
     border-radius: ${R_IN}px;
     box-shadow: inset 0 1px 0 @glass_hi;
 }
+window.lx-layer button, window.lx-layer popover > contents { border-radius: ${R_IN}px; }
+window.lx-layer .lx-tile, .lx-ws-card { box-shadow: inset 0 1px 0 @glass_hi; }
 .lx-search:focus-within { border-color: @glass_accent; }
 .lx-results row, .lx-row, .lx-tile, .lx-dock-item, .lx-window-tile,
 .lx-card, .lx-banner { border-radius: ${R_IN}px; }
 .lx-ws-card { border-radius: ${R}px; }
+.lx-preview { border-radius: $(( R_IN * 2 / 3 ))px; }
 .lx-results row, .lx-tile, .lx-dock-item, .lx-window-tile, .lx-ws-card, .lx-dot {
     $(transition_css)
 }
@@ -853,8 +887,8 @@ write_dunst() {
     corner_radius = $R
     frame_width = $GLASS_BORDER_WIDTH
     gap_size = $(( GLASS_GAPS > 0 ? GLASS_GAPS : 4 ))
-    padding = 12
-    horizontal_padding = 14
+    padding = 14
+    horizontal_padding = 18
     highlight = "$GLASS_ACCENT"
 
 [urgency_low]
@@ -939,6 +973,8 @@ apply_sway() {
         sm "default_border pixel $GLASS_BORDER_WIDTH"
         sm "default_floating_border pixel $GLASS_BORDER_WIDTH"
     fi
+    # Taller title bars with the title clear of the rounded corner.
+    sm "titlebar_padding $(( 6 + R / 2 )) $(( R > 12 ? 7 : 5 ))"
     sm "seat * xcursor_theme $GLASS_CURSOR_THEME $GLASS_CURSOR_SIZE"
     sm "gaps inner $GLASS_GAPS"
     sm "gaps outer $(( GLASS_GAPS / 2 ))"
@@ -1300,71 +1336,29 @@ case "${1:-}" in
                         set_user_key GLASS_SHEEN no
                         set_user_key GLASS_HIGHLIGHT_OPACITY 0
                         ;;
-                    performance)
-                        set_user_key GLASS_INTENSITY 25
+                    *)
+                        case "$2" in performance) _n=25 ;; rich) _n=85 ;; *) _n=55 ;; esac
+                        preset_values "$2"
+                        set_user_key GLASS_INTENSITY "$_n"
                         set_user_key GLASS_ENABLE yes
-                        set_user_key GLASS_PRESET performance
-                        set_user_key GLASS_BLUR no
-                        set_user_key GLASS_OPACITY 88
-                        set_user_key GLASS_BORDER_OPACITY 18
-                        set_user_key GLASS_SHADOW 0
-                        set_user_key GLASS_RADIUS 8
-                        set_user_key GLASS_BLUR_RADIUS 0
-                        set_user_key GLASS_BLUR_PASSES 1
-                        set_user_key GLASS_SATURATION 100
-                        set_user_key GLASS_BLUR_NOISE 0
-                        set_user_key GLASS_BLUR_BRIGHTNESS 100
-                        set_user_key GLASS_BLUR_CONTRAST 100
-                        set_user_key GLASS_ANIM_MS 0
-                        set_user_key GLASS_GAPS 4
-                        set_user_key GLASS_DIM_INACTIVE 0
+                        set_user_key GLASS_PRESET "$2"
+                        set_user_key GLASS_BLUR "$P_BLUR"
+                        set_user_key GLASS_OPACITY "$P_OPACITY"
+                        set_user_key GLASS_BORDER_OPACITY "$P_BORDER_OPACITY"
+                        set_user_key GLASS_SHADOW "$P_SHADOW"
+                        set_user_key GLASS_RADIUS "$P_RADIUS"
+                        set_user_key GLASS_BLUR_RADIUS "$P_BLUR_RADIUS"
+                        set_user_key GLASS_BLUR_PASSES "$P_BLUR_PASSES"
+                        set_user_key GLASS_SATURATION "$P_SATURATION"
+                        set_user_key GLASS_BLUR_NOISE "$P_BLUR_NOISE"
+                        set_user_key GLASS_BLUR_BRIGHTNESS "$P_BLUR_BRIGHTNESS"
+                        set_user_key GLASS_BLUR_CONTRAST "$P_BLUR_CONTRAST"
+                        set_user_key GLASS_ANIM_MS "$P_ANIM_MS"
+                        set_user_key GLASS_GAPS "$P_GAPS"
+                        set_user_key GLASS_DIM_INACTIVE "$P_DIM"
                         set_user_key GLASS_BORDER_WIDTH 1
                         set_user_key GLASS_SHEEN yes
-                        set_user_key GLASS_HIGHLIGHT_OPACITY 9
-                        ;;
-                    balanced)
-                        set_user_key GLASS_INTENSITY 55
-                        set_user_key GLASS_ENABLE yes
-                        set_user_key GLASS_PRESET balanced
-                        set_user_key GLASS_BLUR yes
-                        set_user_key GLASS_OPACITY 68
-                        set_user_key GLASS_BORDER_OPACITY 26
-                        set_user_key GLASS_SHADOW 35
-                        set_user_key GLASS_RADIUS 12
-                        set_user_key GLASS_BLUR_RADIUS 5
-                        set_user_key GLASS_BLUR_PASSES 2
-                        set_user_key GLASS_SATURATION 115
-                        set_user_key GLASS_BLUR_NOISE 2
-                        set_user_key GLASS_BLUR_BRIGHTNESS 95
-                        set_user_key GLASS_BLUR_CONTRAST 95
-                        set_user_key GLASS_ANIM_MS 120
-                        set_user_key GLASS_GAPS 6
-                        set_user_key GLASS_DIM_INACTIVE 0
-                        set_user_key GLASS_BORDER_WIDTH 1
-                        set_user_key GLASS_SHEEN yes
-                        set_user_key GLASS_HIGHLIGHT_OPACITY 9
-                        ;;
-                    rich)
-                        set_user_key GLASS_INTENSITY 85
-                        set_user_key GLASS_ENABLE yes
-                        set_user_key GLASS_PRESET rich
-                        set_user_key GLASS_BLUR yes
-                        set_user_key GLASS_OPACITY 55
-                        set_user_key GLASS_BORDER_OPACITY 32
-                        set_user_key GLASS_SHADOW 60
-                        set_user_key GLASS_RADIUS 16
-                        set_user_key GLASS_BLUR_RADIUS 8
-                        set_user_key GLASS_BLUR_PASSES 3
-                        set_user_key GLASS_SATURATION 135
-                        set_user_key GLASS_BLUR_NOISE 3
-                        set_user_key GLASS_BLUR_BRIGHTNESS 105
-                        set_user_key GLASS_BLUR_CONTRAST 112
-                        set_user_key GLASS_ANIM_MS 200
-                        set_user_key GLASS_GAPS 8
-                        set_user_key GLASS_DIM_INACTIVE 6
-                        set_user_key GLASS_BORDER_WIDTH 1
-                        set_user_key GLASS_SHEEN yes
-                        set_user_key GLASS_HIGHLIGHT_OPACITY 9
+                        set_user_key GLASS_HIGHLIGHT_OPACITY "$P_HIGHLIGHT"
                         ;;
                 esac
                 ;;

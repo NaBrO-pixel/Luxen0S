@@ -7,6 +7,8 @@
   minimize it (Sway's scratchpad is the minimized state), and again to restore
   it. Apps with several windows cycle through them. Middle click opens a new
   window, right click (or the Menu key) lists every window.
+* A maximized window gets the dock's space too: the dock on that monitor then
+  hides as with DOCK_AUTOHIDE, and comes out when the pointer touches the edge.
 * One dock per monitor, recreated when monitors come and go. A second
   `luxenos-dock` start is a no-op (GApplication single instance), so Sway
   reloads and session restarts never stack docks.
@@ -227,13 +229,14 @@ def main(argv=None):
     from gi.repository import Gdk, Gio, GLib
 
     class DockWindow(Gtk.ApplicationWindow):
-        def __init__(self, app, monitor):
+        def __init__(self, app, monitor, covered=False):
             super().__init__(application=app, title="Dock")
             self.app = app
             self.monitor = monitor
             self.add_css_class("lx-layer")
             self.set_decorated(False)
             self.hide_source = None
+            self.covered = covered    # a maximized window is on this monitor
             self.revealer = Gtk.Revealer()
             self.panel = Gtk.Box()
             self.panel.add_css_class("lx-glass")
@@ -250,15 +253,21 @@ def main(argv=None):
             ui.add_escape_handler(self, self.release_focus)
             self.configure()
 
+        @property
+        def autohide(self):
+            return self.covered or self.app.settings["DOCK_AUTOHIDE"]
+
         def configure(self):
             s = self.app.settings
             pos = s["DOCK_POSITION"]
             horizontal = pos == "bottom"
-            margin = 6
+            # Hiding, the dock must reach the screen edge to feel the pointer
+            # there; its handle then makes the gap.
+            margin = 0 if self.autohide else 6
             anchors = (pos,)
             ui.make_layer(self, "luxenos-dock", layer="top", anchors=anchors,
                           margins={pos: margin}, keyboard="on_demand",
-                          exclusive_zone=0 if s["DOCK_AUTOHIDE"] else "auto", monitor=self.monitor)
+                          exclusive_zone=0 if self.autohide else "auto", monitor=self.monitor)
             orient = Gtk.Orientation.HORIZONTAL if horizontal else Gtk.Orientation.VERTICAL
             self.panel.set_orientation(orient)
             self.panel.set_spacing(s["DOCK_SPACING"])
@@ -284,18 +293,18 @@ def main(argv=None):
             else:
                 self.outer.append(self.revealer)
                 self.outer.append(self.handle)
-            self.handle.set_visible(s["DOCK_AUTOHIDE"])
-            self.revealer.set_reveal_child(not s["DOCK_AUTOHIDE"])
+            self.handle.set_visible(self.autohide)
+            self.revealer.set_reveal_child(not self.autohide)
 
         def reveal(self, show):
             if self.hide_source:
                 GLib.source_remove(self.hide_source)
                 self.hide_source = None
-            if show or not self.app.settings["DOCK_AUTOHIDE"]:
+            if show or not self.autohide:
                 self.revealer.set_reveal_child(True)
 
         def schedule_hide(self):
-            if not self.app.settings["DOCK_AUTOHIDE"] or self.hide_source:
+            if not self.autohide or self.hide_source:
                 return
             self.hide_source = GLib.timeout_add(700, self.do_hide)
 
@@ -573,9 +582,13 @@ def main(argv=None):
         def refresh(self):
             self.refresh_source = None
             try:
-                self.tree = swayipc.Connection().get_tree()
+                with swayipc.Connection() as conn:
+                    self.tree = conn.get_tree()
             except swayipc.IPCError:
-                self.tree = None
+                # Busy or going away: keep showing what was there, ask again.
+                self.refresh_source = GLib.timeout_add(1000, self.refresh)
+                if self.tree is not None:
+                    return False
             items = build_items(self.tree, self.settings["DOCK_PINNED"], self.index, self.entries_by_id)
             alive = {w.get("id") for i in items for w, _ in i.windows}
             # Remembered here, not in minimize(): the title bar button and
@@ -584,8 +597,19 @@ def main(argv=None):
             for cid in list(self.minimized_was_floating):
                 if cid not in alive:
                     del self.minimized_was_floating[cid]
-            for w in self.windows:
+            covered = swayipc.maximized_outputs(self.tree) if self.tree else set()
+            for i, w in enumerate(self.windows):
+                hide = w.monitor.get_connector() in covered
+                if hide == w.covered:
+                    w.populate(items)
+                    continue
+                # A new window rather than new margins and zone on this one:
+                # on SwayFX, GTK can stop repainting after such a change.
+                w.destroy()
+                self.menu_open = False
+                self.windows[i] = w = DockWindow(self, w.monitor, hide)
                 w.populate(items)
+                w.present()
             return False
 
         # -- actions --

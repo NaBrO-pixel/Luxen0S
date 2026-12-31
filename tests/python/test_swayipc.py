@@ -28,6 +28,15 @@ TREE = {
 assert helpers.CHROOT  # imported for its sys.path setup
 
 
+class BusyCompositorTest(unittest.TestCase):
+    def test_late_answer_is_an_ipc_error(self):
+        conn = object.__new__(swayipc.Connection)
+        conn.sock, other = socket.socketpair()
+        conn.sock.settimeout(0.05)
+        with conn, other, self.assertRaises(swayipc.IPCError):
+            conn.get_tree()
+
+
 class TreeTest(unittest.TestCase):
     def test_iter_windows_includes_scratchpad_and_xwayland(self):
         found = {(w["id"], ws) for w, ws, _ in swayipc.iter_windows(TREE)}

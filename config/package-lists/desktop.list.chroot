@@ -3,13 +3,14 @@
 # default live session runs only the installer kiosk, see
 # config/hooks/live/0150-installer-kiosk.hook.chroot.
 #
-# Mandatory for the graphical session: sway swaylock swayidle waybar wofi
+# Mandatory for the graphical session: swayfx sway swaylock swayidle waybar wofi
 # dunst foot polkit agent + pkexec/polkitd, zenity, fonts, adwaita-icon-theme,
 # network-manager-applet + nm-connection-editor (base list).
 # Optional/nice-to-have: nwg-look, swappy, grim/slurp, thunar/tumbler.
-# SwayFX is built from pinned upstream sources by
-# config/hooks/live/0200-build-swayfx.hook.chroot; stock Sway remains installed
-# as a package fallback, while /usr/local/bin takes priority in the user PATH.
+# The default compositor is the "swayfx" package, which is not in any archive:
+# config/hooks/live/0200-build-swayfx.hook.chroot builds it from pinned sources
+# and installs it, or fails the build. Stock sway is the other choice in
+# Settings > Compositor and brings swaymsg and /etc/sway, which swayfx needs.
 sway
 swaylock
 swayidle

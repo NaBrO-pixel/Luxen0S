@@ -1,0 +1,246 @@
+#!/bin/sh
+# Click the title bar buttons of the LuxenOS SwayFX in a headless session with
+# the dock running, and check what the window does (issues #30 and #32):
+#   maximize      fills the screen: no gaps, dock gone
+#   restore down  the only window becomes a smaller floating one, dock back
+#   a second window in the workspace: restore tiles the window again
+#   minimize      dock comes back
+#
+# Needs the swayfx package (config/hooks/live/0200-build-swayfx.hook.chroot),
+# foot, grim, the dock's GTK 4 stack and dbus. No GPU or input device: Mesa's software
+# renderer and Sway's own cursor commands. Screenshots go to $SMOKE_OUT (default:
+# ./gui-smoke).
+# SwayFX renders into GPU buffers: without a GPU the kernel must offer
+# /dev/udmabuf (Debian's does; many container hosts do not).
+#
+# Usage: tools/window-button-test
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CHROOT=$ROOT/config/includes.chroot
+OUT=${SMOKE_OUT:-$ROOT/gui-smoke}
+mkdir -p "$OUT"
+
+swayfx --version | grep -qi swayfx || { echo "FAIL: SwayFX is not installed"; exit 1; }
+if [ -z "${LUXENOS_SMOKE_INNER:-}" ]; then
+    export LUXENOS_SMOKE_INNER=1
+    exec dbus-run-session -- "$0" "$@"
+fi
+
+tmp=$(mktemp -d)
+pids=""
+# shellcheck disable=SC2086,SC2329
+cleanup() { [ -z "$pids" ] || kill $pids 2>/dev/null; rm -rf "$tmp"; }
+trap cleanup EXIT
+export XDG_RUNTIME_DIR="$tmp/run" HOME="$tmp" XDG_CONFIG_HOME="$tmp/.config"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+export LUXENOS_PYLIB="$CHROOT/usr/lib/luxenos/python"
+export LUXENOS_UI_CSS="$CHROOT/usr/share/luxenos/ui/shell.css"
+export LUXENOS_GLASS_SYS_CONF="$CHROOT/etc/luxenos/glass.conf"
+export LUXENOS_DOCK_SYS_CONF="$CHROOT/etc/luxenos/dock.conf"
+export PATH="$CHROOT/usr/local/bin:$PATH"
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
+export WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_RENDERER_FORCE_SOFTWARE=1
+export GSK_RENDERER=cairo GTK_A11Y=none XDG_CURRENT_DESKTOP=sway
+
+# Width: a multiple of 4, or llvmpipe crashes on the unaligned rows of a udmabuf.
+cat > "$tmp/sway.conf" <<EOF
+output HEADLESS-1 resolution 1280x768 bg #1d2330 solid_color
+default_border normal 1
+default_floating_border normal 1
+gaps inner 6
+gaps outer 3
+corner_radius 12
+EOF
+swayfx -c "$tmp/sway.conf" > "$OUT/swayfx.log" 2>&1 &
+pids=$!
+i=0
+while [ $i -lt 50 ]; do
+    SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*.sock' | head -n1)
+    [ -n "$SWAYSOCK" ] && break
+    sleep 0.2; i=$((i + 1))
+done
+[ -n "$SWAYSOCK" ] || { echo "FAIL: SwayFX did not start"; cat "$OUT/swayfx.log"; exit 1; }
+export SWAYSOCK
+WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -name 'wayland-*' ! -name '*.lock' -printf '%f\n' | head -n1)
+export WAYLAND_DISPLAY
+# No blur: everything is rendered by the CPU here.
+luxenos-glass preset performance >/dev/null 2>&1
+luxenos-dock > "$OUT/dock-maximize.log" 2>&1 &
+pids="$pids $!"
+
+python3 - "$OUT" <<'EOF'
+import os, socket, struct, subprocess, sys, time
+
+sys.path.insert(0, os.environ["LUXENOS_PYLIB"])
+from luxenos import swayipc
+
+OUT = sys.argv[1]
+SCREEN = (0, 0, 1280, 768)
+TIMEOUT = float(os.environ.get("WINDOW_TEST_TIMEOUT", "6"))  # seconds per step
+fails = 0
+
+
+def plug_in_mouse():
+    """Register a virtual pointer (wlr-virtual-pointer): without any pointing
+    device, clients are not told about the cursor. Lives as long as the socket."""
+    def request(obj, opcode, args):
+        sock.sendall(struct.pack("=IHH", obj, opcode, 8 + len(args)) + args)
+
+    def read(n):
+        data = b""
+        while len(data) < n:
+            data += sock.recv(n - len(data))
+        return data
+
+    def string(text):
+        raw = text.encode() + b"\0"
+        return struct.pack("=I", len(raw)) + raw + b"\0" * (-len(raw) % 4)
+
+    sock = socket.socket(socket.AF_UNIX)
+    sock.settimeout(TIMEOUT)
+    sock.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
+    request(1, 1, struct.pack("=I", 2))                         # get_registry -> 2
+    wanted = b"zwlr_virtual_pointer_manager_v1\0"
+    while True:
+        _, _, size = struct.unpack("=IHH", read(8))
+        body = read(size - 8)
+        if wanted in body:
+            break
+    name = struct.unpack("=I", body[:4])[0]
+    request(2, 0, struct.pack("=I", name) + string(wanted[:-1].decode()) + struct.pack("=II", 1, 3))
+    request(3, 0, struct.pack("=II", 0, 4))                     # create_virtual_pointer -> 4
+    return sock
+
+
+def ipc():
+    return swayipc.Connection(timeout=TIMEOUT)
+
+
+def msg(command):
+    with ipc() as c:
+        c.command(command)
+
+
+def find(app, node=None, ws=None):
+    if node is None:
+        with ipc() as c:
+            node = c.get_tree()
+    if node.get("type") == "workspace":
+        ws = node["name"]
+    if node.get("app_id") == app:
+        return dict(node, ws=ws)
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        hit = find(app, child, ws)
+        if hit:
+            return hit
+    return None
+
+
+def outer(win):
+    """x, y, width, height including the title bar"""
+    r, d = win["rect"], win["deco_rect"]
+    if win["type"] == "floating_con":
+        return r["x"], r["y"] - d["height"], r["width"], r["height"] + d["height"]
+    return r["x"], r["y"] - d["height"], r["width"], r["height"] + d["height"]
+
+
+def workspace_height():
+    with ipc() as c:
+        return next(w for w in c.get_workspaces() if w["focused"])["rect"]["height"]
+
+
+def wait(what, test, shot=None):
+    """Pass once TEST holds and still holds half a second later."""
+    global fails
+    end = time.time() + TIMEOUT
+    ok = False
+    while time.time() < end and not ok:
+        ok = test()
+        if ok:
+            time.sleep(0.5)
+            ok = test()
+        else:
+            time.sleep(0.1)
+    print("%s %s" % ("ok:  " if ok else "FAIL:", what), flush=True)
+    if not ok:
+        fails += 1
+        w = find("one")
+        print("      window %s %s maximized=%s, workspace height %s" % (
+            w and w["type"], w and outer(w), w and w.get("maximized"), workspace_height()))
+    if shot:
+        subprocess.run(["grim", "%s/%s.png" % (OUT, shot)])
+
+
+def click(app, from_right):
+    x, y, w, _ = outer(find(app))
+    bar = max(find(app)["deco_rect"]["height"], 28)
+    msg("seat - cursor set %d %d" % (x + w - bar * (from_right - 0.5), y + 10))
+    msg("seat - cursor press button1")
+    msg("seat - cursor release button1")
+    msg("seat - cursor set 640 300")
+
+
+def is_max():
+    w = find("one")
+    return bool(w and w.get("maximized") and outer(w) == SCREEN)
+
+
+def is_float():
+    w = find("one")
+    return w["type"] == "floating_con" and not w["maximized"] and outer(w)[2] < 1000
+
+
+def is_tiled():
+    w = find("one")
+    return w["type"] == "con" and not w["maximized"]
+
+
+def dock_shown():
+    return workspace_height() < 740
+
+
+def dock_drawn():
+    """The terminal is empty there: anything but one flat colour is the dock."""
+    ppm = subprocess.run(["grim", "-g", "580,700 120x50", "-t", "ppm", "-"], capture_output=True).stdout
+    pixels = ppm[-120 * 50 * 3:]
+    return len(pixels) > 0 and pixels != pixels[:3] * (120 * 50)
+
+
+mouse = plug_in_mouse()
+msg("exec foot -a one")
+wait("a tiled window leaves room for the dock", lambda: bool(find("one")) and is_tiled() and dock_shown(), "max-1-tiled")
+click("one", 2)
+wait("maximize covers the whole screen, dock included", lambda: is_max() and not dock_drawn(), "max-2-maximized")
+msg("seat - cursor set 640 767")
+wait("touching the edge brings the dock out, over the window",
+     lambda: is_max() and dock_drawn(), "max-3-dock-revealed")
+msg("seat - cursor set 640 300")
+wait("and it hides again", lambda: is_max() and not dock_drawn())
+msg("workspace 9")
+wait("the dock is back on another workspace", dock_shown)
+msg("workspace 1")
+wait("still maximized when coming back", is_max)
+click("one", 2)
+wait("restore down gives a smaller window, dock back", lambda: is_float() and dock_shown(), "max-4-restored")
+click("one", 2)
+wait("maximize again from floating", is_max)
+click("one", 2)
+wait("restore again", lambda: is_float() and dock_shown())
+msg('[app_id="one"] floating disable')
+msg("exec foot -a two")
+wait("two tiled windows", lambda: bool(find("two")) and is_tiled())
+click("one", 2)
+wait("maximize one of two", is_max)
+click("one", 2)
+wait("restore tiles it again", lambda: is_tiled() and dock_shown())
+click("one", 2)
+wait("maximize before minimizing", is_max)
+click("one", 3)
+wait("minimize brings the dock back", lambda: find("one")["ws"] == "__i3_scratch" and dock_shown())
+sys.exit(1 if fails else 0)
+EOF
+rc=$?
+if grep -q Traceback "$OUT/dock-maximize.log"; then
+    echo "FAIL: the dock raised an exception"; cat "$OUT/dock-maximize.log"; rc=1
+fi
+exit $rc

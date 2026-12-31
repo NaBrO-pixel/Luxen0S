@@ -44,4 +44,23 @@ grep -qx shim-signed config/package-lists/secureboot.list.chroot || fail "secure
 PATH="$W/bin:$PATH" sh auto/config | grep -qx -- '--uefi-secure-boot' && fail "--uefi-secure-boot without opt-in"
 [ ! -e config/package-lists/secureboot.list.chroot ] || fail "secure boot list left behind"
 LUXENOS_SECURE_BOOT=yes PATH="$W/bin:$PATH" sh auto/config >/dev/null 2>&1 && fail "invalid LUXENOS_SECURE_BOOT accepted"
+# Compositor choice: SwayFX unless the user picked stock Sway; a damaged setting
+# or a missing program never leaves the user without a session.
+mkdir -p "$W/comp" "$W/home"
+ln -s /bin/true "$W/comp/swayfx"
+ln -s /bin/true "$W/comp/sway"
+comp() { env -u XDG_CONFIG_HOME HOME="$W/home" PATH="$W/comp:/usr/bin:/bin" sh "$C/usr/local/bin/luxenos-compositor" "$@" 2>/dev/null; }
+[ "$(comp get)" = swayfx ] || fail "SwayFX is not the default compositor"
+comp set sway || fail "stock Sway refused"
+[ "$(comp get) $(comp path)" = "sway $W/comp/sway" ] || fail "stock Sway not used after choosing it"
+for bad in gnome '' 'sway;id' ../sway; do comp set "$bad" && fail "compositor accepted: '$bad'"; done
+[ "$(comp get)" = sway ] || fail "a refused choice changed the setting"
+if ! command -v sway >/dev/null 2>&1; then
+    rm "$W/comp/sway"
+    [ "$(comp path)" = "$W/comp/swayfx" ] || fail "no fallback to SwayFX"
+fi
+# shellcheck disable=SC2016
+echo '$(id)' > "$W/home/.config/luxenos/compositor"
+[ "$(comp get)" = swayfx ] || fail "damaged compositor setting not ignored"
+SWAYSOCK=/run/user/1/sway-ipc.1.$$.sock comp running && fail "a shell taken for a compositor"
 echo "helpers: all checks passed"
