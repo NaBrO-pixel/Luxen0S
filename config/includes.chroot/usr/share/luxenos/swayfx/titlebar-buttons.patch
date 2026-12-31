@@ -120,7 +120,7 @@ index c5d755e..92ae8f3 100644
  	if (!(config->layer_criteria = create_list())) {
  		goto cleanup;
 diff --git a/sway/desktop/xdg_shell.c b/sway/desktop/xdg_shell.c
-index c1f6385..aa4b67c 100644
+index c1f6385..dd7f222 100644
 --- a/sway/desktop/xdg_shell.c
 +++ b/sway/desktop/xdg_shell.c
 @@ -290,7 +290,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
@@ -134,7 +134,19 @@ index c1f6385..aa4b67c 100644
  		// TODO: wlr_xdg_toplevel_set_bounds()
  		return;
  	}
-@@ -373,6 +375,13 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
+@@ -310,7 +312,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+ 		// containers, we resize the container to match. For tiling containers,
+ 		// we only recenter the surface.
+ 		memcpy(&view->geometry, new_geo, sizeof(struct wlr_box));
+-		if (container_is_floating(view->container)) {
++		// A maximized window keeps its size: a slow client may still answer an
++		// older one (e.g. from before the dock made way).
++		if (container_is_floating(view->container) &&
++				!container_is_maximized(view->container)) {
+ 			view_update_size(view);
+ 			// Only set the toplevel size the current container actually has a size.
+ 			if (view->container->current.width) {
+@@ -373,6 +378,13 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
  	struct sway_xdg_shell_view *xdg_shell_view =
  		wl_container_of(listener, xdg_shell_view, request_maximize);
  	struct wlr_xdg_toplevel *toplevel = xdg_shell_view->view.wlr_xdg_toplevel;
@@ -148,6 +160,20 @@ index c1f6385..aa4b67c 100644
  	wlr_xdg_surface_schedule_configure(toplevel->base);
  }
  
+diff --git a/sway/desktop/xwayland.c b/sway/desktop/xwayland.c
+index 2dbb67a..e28dd96 100644
+--- a/sway/desktop/xwayland.c
++++ b/sway/desktop/xwayland.c
+@@ -431,7 +431,8 @@ static void handle_commit(struct wl_listener *listener, void *data) {
+ 		// containers, we resize the container to match. For tiling containers,
+ 		// we only recenter the surface.
+ 		memcpy(&view->geometry, &new_geo, sizeof(struct wlr_box));
+-		if (container_is_floating(view->container)) {
++		if (container_is_floating(view->container) &&
++				!container_is_maximized(view->container)) {
+ 			view_update_size(view);
+ 			transaction_commit_dirty_client();
+ 		}
 diff --git a/sway/input/seatop_default.c b/sway/input/seatop_default.c
 index 6a7dddd..500fc77 100644
 --- a/sway/input/seatop_default.c

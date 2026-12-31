@@ -1,9 +1,10 @@
 #!/bin/sh
 # Build a pinned SwayFX release for Debian 13 (Trixie) and install it as the
-# Debian package "swayfx". It is the only compositor in the image: the package
-# replaces Debian's sway (which wlgreet pulls in, and which SwayFX provides)
-# and is Protected, so apt and dpkg refuse to remove it without an explicit
-# override.
+# Debian package "swayfx": /usr/bin/swayfx and its private libraries. It is the
+# default compositor and Protected, so apt and dpkg refuse to remove it without
+# an explicit override. Debian's stock sway is installed next to it: it is the
+# other choice in Settings > Compositor (luxenos-compositor), and it owns the
+# files both share (swaymsg, swaybar, swaynag, /etc/sway, portal settings).
 # SwayFX 0.5.3 uses SceneFX 0.4.1 and wlroots 0.19.0; keep these versions
 # together to avoid ABI/API mismatches with the distro's wlroots 0.18.
 set -eu
@@ -39,8 +40,7 @@ done
 # shellcheck disable=SC2086  # word-split package list
 apt-get install -y --no-install-recommends hwdata xwayland $BUILD_DEPS
 
-PKG_VERSION=0.5.3+luxenos2
-SWAY_VERSION=1.11   # the Sway release SwayFX 0.5.3 is based on
+PKG_VERSION=0.5.3+luxenos3
 build_root="$(mktemp -d /tmp/luxenos-swayfx.XXXXXX)"
 STAGE=$build_root/stage
 cleanup() { rm -rf "$build_root"; }
@@ -71,19 +71,16 @@ ninja -C build
 DESTDIR="$STAGE" ninja -C build install
 
 log "Packaging SwayFX"
-# Headers and pkg-config files are of no use without a compiler.
-rm -rf "$STAGE/usr/include" "$STAGE/usr/$LIBDIR/pkgconfig"
+# Only the compositor itself and its libraries: everything else has the same
+# path in Debian's sway package. The manual documents the SwayFX commands.
+install -d "$build_root/pkg/usr/$LIBDIR"
+install -Dm755 "$STAGE/usr/bin/sway" "$build_root/pkg/usr/bin/swayfx"
+cp -a "$STAGE/usr/$LIBDIR"/*.so* "$build_root/pkg/usr/$LIBDIR/"
+install -Dm644 "$STAGE/usr/share/man/man5/sway.5" "$build_root/pkg/usr/share/man/man5/swayfx.5"
+gzip -9n "$build_root/pkg/usr/share/man/man5/swayfx.5"
+STAGE=$build_root/pkg
 find "$STAGE/usr/bin" "$STAGE/usr/$LIBDIR" -type f -exec strip --strip-unneeded {} +
 install -Dm644 LICENSE "$STAGE/usr/share/doc/swayfx/copyright"
-# The two integration files Debian's sway package adds to upstream's.
-install -d "$STAGE/etc/sway/config.d" "$STAGE/usr/share/xdg-desktop-portal"
-cat > "$STAGE/etc/sway/config.d/50-systemd-user.conf" <<'EOF'
-# Hand the session's variables to systemd user services and D-Bus.
-exec systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP
-exec hash dbus-update-activation-environment 2>/dev/null && \
-        dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway
-EOF
-printf '[preferred]\ndefault=wlr;gtk;\n' > "$STAGE/usr/share/xdg-desktop-portal/sway-portals.conf"
 
 # Runtime dependencies as real package dependencies: purging the build
 # packages below (and any later autoremove) then keeps them.
@@ -93,33 +90,26 @@ shlibs=$(dpkg-shlibdeps -O --ignore-missing-info -l"$STAGE/usr/$LIBDIR" \
     "$STAGE"/usr/bin/* "$STAGE/usr/$LIBDIR"/*.so | sed -n 's/^shlibs:Depends=//p')
 [ -n "$shlibs" ] || { log "ERROR: could not determine SwayFX's dependencies"; exit 1; }
 mkdir "$STAGE/DEBIAN"
-(cd "$STAGE" && find etc -type f | sed 's|^|/|') > "$STAGE/DEBIAN/conffiles"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: swayfx
 Version: $PKG_VERSION
 Architecture: $(dpkg --print-architecture)
 Maintainer: LuxenOS <https://github.com/NaBrO-pixel/Luxen0S>
 Installed-Size: $(du -sk "$STAGE" | cut -f1)
-Depends: libgl1-mesa-dri, swaybg, hwdata, xwayland, $shlibs
-Provides: sway (= $SWAY_VERSION)
-Conflicts: sway
-Replaces: sway
+Depends: sway, libgl1-mesa-dri, swaybg, hwdata, xwayland, $shlibs
 Protected: yes
 Section: x11
 Priority: important
 Homepage: https://github.com/WillPower3309/swayfx
 Description: Wayland compositor of the LuxenOS desktop
  SwayFX (Sway with blur, shadows and rounded corners) with the LuxenOS window
- buttons. The login screen, the installer and the desktop all run on it.
+ buttons. The login screen and the installer run on it, and so does the desktop
+ unless the user picks stock Sway in Settings.
 EOF
 dpkg-deb --root-owner-group --build "$STAGE" "$build_root/swayfx.deb"
 
-log "Installing the swayfx package in place of Debian's sway"
+log "Installing the swayfx package next to Debian's sway"
 apt-get install -y --no-install-recommends "$build_root/swayfx.deb"
-# Forget the replaced package's configuration state as well.
-if dpkg-query -W -f='${db:Status-Status}' sway 2>/dev/null | grep -q config-files; then
-    dpkg --purge sway
-fi
 
 purge=""
 for p in $BUILD_DEPS; do
@@ -130,22 +120,28 @@ log "Removing SwayFX build-only packages"
 apt-get purge -y $purge
 apt-get autoremove --purge -y
 
-missing=$(ldd /usr/bin/sway 2>&1 | grep 'not found' || true)
+missing=$(ldd /usr/bin/swayfx 2>&1 | grep 'not found' || true)
 if [ -n "$missing" ]; then
     log "ERROR: SwayFX lost runtime libraries after removing build packages:"
     printf '%s\n' "$missing" >&2
     exit 1
 fi
-if [ "$(dpkg-query -W -f='${db:Status-Status}' swayfx 2>/dev/null)" != installed ]; then
-    log "ERROR: the swayfx package is not installed"
-    exit 1
-fi
+for p in swayfx sway; do
+    if [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" != installed ]; then
+        log "ERROR: the $p package is not installed"
+        exit 1
+    fi
+done
 for f in /etc/sway/config /etc/sway/config.d/50-systemd-user.conf; do
     [ -f "$f" ] || { log "ERROR: $f is missing"; exit 1; }
 done
-if ! /usr/bin/sway --version 2>&1 | grep -qi swayfx; then
-    log "ERROR: installed compositor does not identify itself as SwayFX"
-    /usr/bin/sway --version || true
+if ! /usr/bin/swayfx --version 2>&1 | grep -qi swayfx; then
+    log "ERROR: /usr/bin/swayfx does not identify itself as SwayFX"
     exit 1
 fi
-log "Verified: $(/usr/bin/sway --version 2>&1 | head -n 1)"
+if ! sway_version=$(/usr/bin/sway --version 2>&1) \
+    || printf '%s\n' "$sway_version" | grep -qi swayfx; then
+    log "ERROR: /usr/bin/sway is not a working stock Sway: $sway_version"
+    exit 1
+fi
+log "Verified: $(/usr/bin/swayfx --version 2>&1 | head -n 1), $sway_version"

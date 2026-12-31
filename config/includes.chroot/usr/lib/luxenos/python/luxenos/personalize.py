@@ -33,14 +33,14 @@ PAGES = ("appearance", "glass", "fonts", "wallpaper", "themes")
 PRESETS = ("performance", "balanced", "rich", "flat")
 # (key, label, min, max, step, default)
 GLASS_SLIDERS = (
-    ("GLASS_OPACITY", "Panel opacity (lower is more transparent)", 0, 100, 1, 68),
+    ("GLASS_OPACITY", "Panel opacity (lower is more transparent)", 0, 100, 1, 62),
     ("GLASS_BLUR_RADIUS", "Blur strength (SwayFX)", 0, 10, 1, 5),
-    ("GLASS_SHADOW", "Shadows", 0, 100, 1, 35),
-    ("GLASS_RADIUS", "Corner radius (panels and windows)", 0, 40, 1, 12),
+    ("GLASS_SHADOW", "Shadows", 0, 100, 1, 40),
+    ("GLASS_RADIUS", "Corner radius (panels and windows)", 0, 40, 1, 20),
     ("GLASS_BORDER_WIDTH", "Window border width", 0, 6, 1, 1),
-    ("GLASS_BORDER_OPACITY", "Border visibility", 0, 100, 1, 26),
-    ("GLASS_GAPS", "Gaps between windows", 0, 32, 1, 6),
-    ("GLASS_ANIM_MS", "Animation length (ms; 0 = none)", 0, 600, 10, 120),
+    ("GLASS_BORDER_OPACITY", "Border visibility", 0, 100, 1, 30),
+    ("GLASS_GAPS", "Gaps between windows", 0, 32, 1, 8),
+    ("GLASS_ANIM_MS", "Animation length (ms; 0 = none)", 0, 600, 10, 160),
 )
 DEBIAN_THEMES = (
     ("papirus-icon-theme", "Papirus icons"),
@@ -306,8 +306,12 @@ def main(argv=None):
             fx = compositor_fx()
             if fx is False:
                 vb.append(ui.label("The running compositor does not support blur, rounded windows or shadows "
-                                   "(stock Sway). Panels stay more opaque so text remains readable.",
+                                   "(stock Sway). Panels stay more opaque so text remains readable. "
+                                   "Switch to SwayFX in Settings › Compositor.",
                                    "lx-banner warning", wrap=True))
+            change = Gtk.Button(label="Change…")
+            self.row(vb, "Compositor", change, "SwayFX draws the glass effects; stock Sway has none")
+            change.connect("clicked", lambda _b: ui.spawn(["luxenos-settings", "compositor"]))
             preset = Gtk.DropDown.new_from_strings([p.capitalize() for p in PRESETS])
             cur = self.values.get("GLASS_PRESET", "balanced")
             preset.set_selected(PRESETS.index(cur) if cur in PRESETS else 1)

@@ -5,17 +5,19 @@
 
 :root {
   --bg: #141a26;                         /* GLASS_TINT_DARK */
-  --panel: rgba(20,26,38,0.68);          /* tint at GLASS_OPACITY 68 */
-  --panel-strong: rgba(20,26,38,0.86);
-  --border: rgba(255,255,255,0.26);      /* GLASS_BORDER_OPACITY 26 */
-  --hi: rgba(255,255,255,0.09);          /* GLASS_HIGHLIGHT_OPACITY 9 */
+  --panel: rgba(20,26,38,0.62);          /* tint at GLASS_OPACITY 62 */
+  --panel-strong: rgba(20,26,38,0.80);
+  --border: rgba(255,255,255,0.30);      /* GLASS_BORDER_OPACITY 30 */
+  --hi: rgba(255,255,255,0.16);          /* GLASS_HIGHLIGHT_OPACITY 16 */
+  --hi-soft: rgba(255,255,255,0.05);
+  --rim: rgba(255,255,255,0.32);
   --accent: #7aa2ff;                     /* GLASS_ACCENT */
   --accent-soft: rgba(122,162,255,0.30);
   --text: #e8edf7;
   --text-dim: #94a0b8;
   --crit: #ff6b62;
-  --radius: 12px;                        /* GLASS_RADIUS */
-  --radius-in: 8px;
+  --radius: 20px;                        /* GLASS_RADIUS */
+  --radius-in: 14px;
   --blur: 10px;
 }
 
@@ -28,13 +30,13 @@ body {
 
 .login-card {
   background-color: var(--panel);
-  background-image: linear-gradient(to bottom, var(--hi), rgba(255,255,255,0) 65%);
-  backdrop-filter: blur(var(--blur)) saturate(115%);
+  background-image: linear-gradient(165deg, var(--hi), rgba(255,255,255,0) 45%, rgba(255,255,255,0) 80%, var(--hi-soft));
+  backdrop-filter: blur(var(--blur)) saturate(135%);
   border-radius: var(--radius);
   border: 1px solid var(--border);
   padding: 28px;
   width: 420px;
-  box-shadow: inset 0 1px 0 var(--hi), 0 2px 8px rgba(0,0,0,0.17);
+  box-shadow: inset 0 1px 0 var(--rim), inset 0 -1px 0 var(--hi-soft), 0 2px 8px rgba(0,0,0,0.20);
 }
 
 .input {

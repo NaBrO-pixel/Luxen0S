@@ -30,16 +30,16 @@ STATIC_CSS = os.environ.get("LUXENOS_UI_CSS", "/usr/share/luxenos/ui/shell.css")
 FALLBACK_PALETTE = """
 @define-color glass_bg rgba(20,26,38,0.82);
 @define-color glass_bg_strong rgba(20,26,38,1.00);
-@define-color glass_border rgba(255,255,255,0.26);
-@define-color glass_hi rgba(255,255,255,0.09);
+@define-color glass_border rgba(255,255,255,0.30);
+@define-color glass_hi rgba(255,255,255,0.16);
 @define-color glass_fg #e8edf7;
 @define-color glass_fg_dim #94a0b8;
 @define-color glass_accent #7aa2ff;
 @define-color glass_accent_soft rgba(122,162,255,0.30);
 @define-color glass_warn #f0c05a;
 @define-color glass_crit #ff6b62;
-.lx-glass { border-radius: 12px; }
-.lx-card, .lx-tile, .lx-row { border-radius: 8px; }
+.lx-glass { border-radius: 20px; }
+.lx-card, .lx-tile, .lx-row { border-radius: 14px; }
 """
 
 

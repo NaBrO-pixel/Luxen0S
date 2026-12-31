@@ -55,7 +55,7 @@ SUGGESTED = (
 
 # Removing these would break the desktop or the system; the helper refuses
 # any operation that would remove one, the GUI warns before that.
-PROTECTED = ("swayfx", "swaybg", "swaylock", "swayidle", "waybar", "greetd", "wlgreet", "network-manager",
+PROTECTED = ("swayfx", "sway", "swaybg", "swaylock", "swayidle", "waybar", "greetd", "wlgreet", "network-manager",
              "polkitd", "pkexec", "sudo", "systemd", "dbus", "apt", "dpkg", "python3", "python3-gi",
              "python3-apt", "zenity", "linux-image-amd64", "grub-pc", "grub-efi-amd64-bin", "foot")
 

@@ -8,7 +8,7 @@
 # Personalization (luxenos-personalize) is the full graphical appearance
 # editor; it writes the same per-user glass.conf through luxenos-glass.
 #
-# Usage: luxenos-settings [appearance|accessibility|dock]
+# Usage: luxenos-settings [appearance|accessibility|compositor|dock]
 set -u
 
 if ! command -v zenity >/dev/null 2>&1; then
@@ -81,6 +81,27 @@ appearance() {
     done
 }
 
+# SwayFX or stock Sway. The compositor is the session, so a change only takes
+# effect at the next login.
+compositor() {
+    now=$(luxenos-compositor get) || { err "Could not read the compositor setting."; return 0; }
+    fx=FALSE; stock=FALSE
+    if [ "$now" = sway ]; then stock=TRUE; else fx=TRUE; fi
+    v=$(Z --list --radiolist --title "$TITLE — Compositor" --width 620 --height 300 \
+        --text "The program that draws the desktop. Your windows, shortcuts and settings are the same with both." \
+        --column "" --column id --column Compositor --column Details --hide-column 2 --print-column 2 \
+        "$fx" swayfx "SwayFX (default)" "Liquid Glass: blur, rounded windows, shadows, window buttons" \
+        "$stock" sway "Sway" "No effects or window buttons; lightest on the GPU") || return 0
+    [ -n "$v" ] || return 0
+    if ! out=$(luxenos-compositor set "$v" 2>&1); then err "$out"; return 0; fi
+    # Nothing to do when this session already runs the chosen one.
+    [ "$(luxenos-compositor running 2>/dev/null)" != "$v" ] || return 0
+    if Z --question --title "$TITLE" --width 460 --ok-label "Log out now" --cancel-label "Later" --default-cancel \
+        --text "The change takes effect the next time you log in. Logging out closes all open programs; save your work first."; then
+        swaymsg exit >/dev/null 2>&1 || err "Could not log out; use Super+C → Log out."
+    fi
+}
+
 dock() {
     while :; do
         get() { luxenos-dock config | sed -n "s/^$1=//p"; }
@@ -112,6 +133,7 @@ dock() {
 case ${1:-} in
     appearance) appearance; exit 0 ;;
     accessibility) exec sh /usr/local/bin/luxenos-accessibility-settings ;;
+    compositor) compositor; exit 0 ;;
     dock) dock; exit 0 ;;
 esac
 
@@ -121,6 +143,7 @@ while :; do
         "Personalization" "Theme, Liquid Glass, wallpapers, fonts, icons, panel" \
         "Appearance" "Theme packs, light/dark, accent colour" \
         "Accessibility" "Liquid Glass intensity, reduce motion" \
+        "Compositor" "SwayFX (Liquid Glass effects) or stock Sway" \
         "Dock" "Position, icon size, auto-hide" \
         "Desktop widgets" "Weather, clock, CPU, music and more" \
         "Notifications" "History, Do Not Disturb, per-app settings, sounds" \
@@ -140,6 +163,7 @@ while :; do
         Personalization) start luxenos-personalize ;;
         Appearance) appearance ;;
         Accessibility) sh /usr/local/bin/luxenos-accessibility-settings ;;
+        Compositor) compositor ;;
         Dock) dock ;;
         "Desktop widgets") start luxenos-widgets --settings ;;
         Notifications) start luxenos-notifications ;;

@@ -196,8 +196,8 @@ jobs:
 
   swayfx-package:
     # Run the hook that builds the mandatory swayfx package exactly as the ISO
-    # build does, starting from an image that has Debian's sway, then click the
-    # window buttons in the result.
+    # build does, next to Debian's sway, then click the window buttons in the
+    # result and log in with each compositor.
     runs-on: ubuntu-latest
     needs: validate-tree
     container:
@@ -206,33 +206,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and install swayfx in place of sway
+      - name: Build and install swayfx next to sway
         run: |
           set -eu
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates wlgreet
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates sway wlgreet
           mkdir -p /usr/share/luxenos
           cp -r config/includes.chroot/usr/share/luxenos/swayfx /usr/share/luxenos/
           config/hooks/live/0200-build-swayfx.hook.chroot
 
-      - name: swayfx satisfies its dependents and cannot be removed
+      - name: Both compositors are installed and swayfx cannot be removed
         run: |
           set -eu
           apt-get check
-          if dpkg -s sway 2>/dev/null | grep -q '^Status: .* installed'; then
-            echo "Debian's sway is still installed"; exit 1
-          fi
-          if apt-get remove -y swayfx; then echo "swayfx could be removed"; exit 1; fi
-          sway --version
+          for p in swayfx sway; do
+            if apt-get remove -y "$p"; then echo "$p could be removed"; exit 1; fi
+          done
+          swayfx --version | grep -i swayfx
+          sway --version | grep -vi swayfx
 
-      - name: Window buttons and dock
+      - name: Window buttons, dock and compositor switch
         env:
           SMOKE_OUT: gui-smoke
           WINDOW_TEST_TIMEOUT: 20
         run: |
           set -eu
           if [ ! -e /dev/udmabuf ]; then
-            echo "::warning::no /dev/udmabuf on this runner: window button test skipped"
+            echo "::warning::no /dev/udmabuf on this runner: window button and compositor tests skipped"
             exit 0
           fi
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -240,6 +240,7 @@ jobs:
             libgtk4-layer-shell0 grim foot dbus dbus-user-session procps fonts-dejavu \
             fonts-inter adwaita-icon-theme librsvg2-common
           tools/window-button-test
+          tools/compositor-switch-test
 
       - uses: actions/upload-artifact@v4
         if: always()
